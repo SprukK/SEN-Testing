@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0a0c0f">
-<title>SEN BLE Probe V1.7.0</title>
+<title>SEN BLE Probe V1.8.0</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="probe-icon-192.png">
 <link rel="apple-touch-icon" href="probe-icon-192.png">
@@ -99,7 +99,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 </style>
 </head>
 <body>
-<h1>SEN · BLE Probe <span style="font-size:11px;color:var(--text3)">V1.7.0</span></h1>
+<h1>SEN · BLE Probe <span style="font-size:11px;color:var(--text3)">V1.8.0</span></h1>
 <div class="sub">Multi-device BLE diagnostic for the SEN platform. Device profiles: Calypso Mini (wind), FX Pocket Pro (chrono, GATT), FX True Ballistic (radar, GATT), FX Pocket V2/D1 (chrono, broadcast), LabRadar LX (chrono), Element Titan / Helix and AEA BC1500 (rangefinders), Generic (anything else). Chrome on Android or desktop, HTTPS only.</div>
 <div class="strip" id="strip" aria-label="Devices"></div>
 
@@ -220,7 +220,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 
 <script>
 'use strict';
-const VERSION='1.7.0';
+const VERSION='1.8.0';
 const ISSC='49535343-fe7d-4ae5-8fa9-9fafd205e455';
 const NUS='6e400001-b5a3-f393-e0a9-e50e24dcca9e';
 const VRS='5445883a-3cab-42e5-b625-ca4e243f5a2c', VRS_VEL='5445883a-3cab-42e5-b625-ca4e243f5a2d', VRS_CMD='5445883a-3cab-42e5-b625-ca4e243f5a2e';
@@ -236,7 +236,11 @@ const NUS_TX='6e400003-b5a3-f393-e0a9-e50e24dcca9e';
 const DSPS='0783b03e-8535-b5a0-7140-a304d2495cb7', DSPS_TX='0783b03e-8535-b5a0-7140-a304d2495cb8';
 const LR_SVC='da2b84f1-6279-48de-bdc0-afbea0226079', LR_CMD='bf03260c-7205-4c25-af43-93b1c299d159',
   LR_EVT='18cda784-4bd3-4370-85bb-bfed91ec86af', LR_EN='a87988b9-694c-479c-900e-95dfa6c00a24';
-const BASE_SVCS=[ISSC,NUS,VRS,TB,GARMIN,DSPS,LR_SVC,0xFFF0,0xFFE0,0xFFE5,0xFFB0,0xFFD0,0xFEE7,0xFE59,0x180F,0x180A,0x1800,0x1801,0x181A,0x1530];
+/* V1.8.0 SEN LoRa Hub (LAB-06 POC, T-Beam Supreme firmware S3+): one 20-byte record per station update on
+   HUB_STN (notify), JSON {fw,id,rec,max} on HUB_INFO (read). Layout = firmware proto.h HubRecord v1. */
+const HUB_SVC='5e4e0100-0000-4000-8000-5e4e5e4e0000', HUB_STN='5e4e0101-0000-4000-8000-5e4e5e4e0000',
+  HUB_INFO='5e4e0102-0000-4000-8000-5e4e5e4e0000';
+const BASE_SVCS=[ISSC,NUS,VRS,TB,GARMIN,DSPS,LR_SVC,HUB_SVC,0xFFF0,0xFFE0,0xFFE5,0xFFB0,0xFFD0,0xFEE7,0xFE59,0x180F,0x180A,0x1800,0x1801,0x181A,0x1530];
 const BASE_MFR=[0x0059];
 /* V1.5.0 (LAB-04/05 prep): Web Bluetooth shows only services named before connecting, and a rangefinder's
    protocol service is unknown. The wide net names every 16-bit UUID in the standard (1800–18FF), member
@@ -259,7 +263,7 @@ const CAL_UNLOCK={'WDOT-B1F9A6':':DU,1668647648,A7','WDOT-E2896A':':DU,180234707
 const HANDSHAKE=[':GK',':PS,1,1,9F',':WU,5',':WU,6',':VR']; // sent after the :DU unlock
 const KEEPALIVE=':CC,6,86';
 const COLORS=['#7eb8c4','#c8a96e','#d9b3ff','#7ab87a','#ff9ed8','#e07a5f','#9fb4ff','#e6d36b'];
-const NAMES={[NUS_TX]:'NUS TX',[DSPS_TX]:'DSPS TX',[LR_CMD]:'LR cmd',[LR_EVT]:'LR evt',[LR_EN]:'LR enable',[FFF1]:'FFF1 cmd',[FFF2]:'FFF2 data',[BATT]:'2A19 batt',[VRS_VEL]:'VRS velocity',[VRS_CMD]:'VRS cmd',[TB_SHOT]:'TB shot',[TB_BATT]:'TB batt',[TB_3P]:'TB 3rd-party',[TB_STREAM]:'TB stream','00001625-88ec-688c-644b-3fa706c0bb76':'TB cmd'};
+const NAMES={[HUB_STN]:'Hub stations',[HUB_INFO]:'Hub info',[NUS_TX]:'NUS TX',[DSPS_TX]:'DSPS TX',[LR_CMD]:'LR cmd',[LR_EVT]:'LR evt',[LR_EN]:'LR enable',[FFF1]:'FFF1 cmd',[FFF2]:'FFF2 data',[BATT]:'2A19 batt',[VRS_VEL]:'VRS velocity',[VRS_CMD]:'VRS cmd',[TB_SHOT]:'TB shot',[TB_BATT]:'TB batt',[TB_3P]:'TB 3rd-party',[TB_STREAM]:'TB stream','00001625-88ec-688c-644b-3fa706c0bb76':'TB cmd'};
 const FPS=0.3048;
 const $=id=>document.getElementById(id);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -663,6 +667,32 @@ const PROFILES={
     },
     stop(d){lrStopPoll(d);}
   },
+  senhub:{ // V1.8.0, LAB-06 POC. Read-only: nothing is ever written to the hub.
+    name:'SEN LoRa Hub (wind stations)',
+    match:(d)=>/^SEN-HUB-/i.test(d.name||'')||d.svcs.has(HUB_SVC),
+    need:[HUB_STN],
+    ui(d,box){
+      const t={hub:tile('Hub'),fw:tile('Firmware'),n:tile('Stations'),rec:tile('Records')};
+      t.hub.v.className='v small';t.fw.v.className='v small';
+      box.appendChild(el('div',{class:'scs'},t.hub,t.fw,t.n,t.rec));
+      const stn=el('div');box.appendChild(stn);
+      box.appendChild(el('div',{class:'row',style:'margin-top:8px'},
+        el('button',{class:'sm',onclick:()=>hubCsv(d)},'Export CSV'),
+        el('button',{class:'sm warn',onclick:()=>{d.st.hub=null;hubRender(d);log(d,'Hub stations cleared.');}},'Clear')));
+      box.appendChild(el('div',{class:'note'},'Wind stations heard by the hub over LoRa (S1, S2 …) and the hub\'s own Calypso (station 0). Speed is the instant reading; direction is where the wind comes FROM, relative to each Calypso\'s mark (no compass heading applied yet). The 10 s figure is the vector mean of the instant readings, computed here. A station counts as live for 3 s after its last record. Nothing is written to the hub.'));
+      d.ui.hub={t,stn};hubRender(d);
+    },
+    async init(d){
+      const c=d.chars.get(HUB_INFO);if(!c)return;
+      try{const v=new Uint8Array((await c.readValue()).buffer);hubInfo(d,new TextDecoder().decode(v));}
+      catch(e){log(d,'  hub info read failed: '+e.message,'er');}
+    },
+    rx(d,uuid,b){
+      if(uuid!==HUB_STN)return;
+      const r=hubParse(b);if(!r){log(d,'  not a hub record ('+b.length+' B)','er');return;}
+      hubAdd(d,r,Date.now());
+    }
+  },
   generic:{
     name:'Generic / unknown',
     match:()=>true,
@@ -670,7 +700,7 @@ const PROFILES={
     ui(d,box){box.appendChild(el('div',{class:'note'},'No decoder. Every subscribed characteristic and advert is logged as hex + ASCII. Use the manual write panel to experiment, Save the log, and send it over for protocol work.'));}
   }
 };
-const MATCH_ORDER=['fxpro','truebal','calypso','labradar','element','aea','generic'];
+const MATCH_ORDER=['senhub','fxpro','truebal','calypso','labradar','element','aea','generic'];
 
 /* ---------- V1.7.0 LabRadar helpers (per device) ---------- */
 const GR_PER_G=15.4323584;
@@ -690,6 +720,76 @@ async function lrStart(d){
 }
 function lrStartPoll(d){if(d.st.lrPoll)return;d.st.lrPoll=setInterval(()=>{if(d.connected)lrSend(d,0x01);},10000);lrSend(d,0x01);}
 function lrStopPoll(d){if(d.st.lrPoll){clearInterval(d.st.lrPoll);d.st.lrPoll=null;}}
+
+/* ---------- V1.8.0 SEN LoRa Hub helpers (per device) ---------- */
+const HUB_CAL=['off','connecting','unlocking','LOCKED','streaming','signal lost','retrying']; // firmware CalState
+const HUB_LIVE_MS=3000, HUB_MEAN_MS=10000, HUB_KEEP_MS=120000, HUB_ROWS_MAX=50000;
+function hubParse(b){ // 20-byte record, little-endian; anything else is rejected
+  if(!b||b.length!==20||b[0]!==1)return null;
+  const v=new DataView(b.buffer,b.byteOffset,20),f=v.getUint8(6);
+  return {no:v.getUint8(1),id:v.getUint16(2,true).toString(16).toUpperCase().padStart(4,'0'),seq:v.getUint16(4,true),
+    live:!!(f&1),gps:!!(f&2),slot:!!(f&4),local:!!(f&8),cal:v.getUint8(7),batt:v.getInt8(8),rssi:v.getInt8(9),
+    snr:v.getInt8(10)/4,spd:v.getUint16(12,true)/100,dir:v.getUint16(14,true)/10,lost:v.getUint16(16,true),rx:v.getUint16(18,true)};
+}
+function hubMean(samples,now,win){ // vector mean of instant readings: speed of the mean vector + its direction
+  let u=0,w=0,n=0;
+  for(const s of samples){if(now-s.t>win)continue;const a=s.dir*Math.PI/180;u+=s.spd*Math.sin(a);w+=s.spd*Math.cos(a);n++;}
+  if(!n)return null;
+  return {spd:Math.hypot(u,w)/n,dir:(Math.atan2(u,w)*180/Math.PI+360)%360,n};
+}
+function hubState(d){return d.st.hub||(d.st.hub={stations:{},rows:[],recs:0});}
+function hubLabel(r){return r.no===0?'Hub Calypso':'S'+r.no;}
+function hubInfo(d,txt){ // whitelist: only these fields, only as text
+  let j=null;try{j=JSON.parse(txt);}catch(e){log(d,'  hub info is not JSON: "'+txt.slice(0,60)+'"','er');return;}
+  const h=hubState(d),str=(x,n)=>typeof x==='string'?x.slice(0,n):'';
+  h.info={fw:str(j&&j.fw,24),id:str(j&&j.id,8),rec:Number.isInteger(j&&j.rec)?j.rec:null,max:Number.isInteger(j&&j.max)?j.max:null};
+  log(d,'  hub '+h.info.id+' firmware '+h.info.fw+' · record v'+h.info.rec+' · up to '+h.info.max+' stations','hl');
+  if(h.info.rec!==1)log(d,'  this Lab decodes record v1 only: update the Lab or the hub firmware','er');
+  hubRender(d);
+}
+function hubAdd(d,r,now){
+  const h=hubState(d),s=h.stations[r.no]||(h.stations[r.no]={samples:[]});
+  s.r=r;s.at=now;h.recs++;
+  if(r.live){s.samples.push({t:now,spd:r.spd,dir:r.dir});while(s.samples.length&&now-s.samples[0].t>HUB_KEEP_MS)s.samples.shift();}
+  if(h.rows.length<HUB_ROWS_MAX)h.rows.push([new Date(now).toISOString(),r.no,r.id,r.seq,r.live?1:0,r.live?r.spd.toFixed(2):'',r.live?r.dir.toFixed(1):'',
+    HUB_CAL[r.cal]||String(r.cal),r.batt,r.rssi,r.local?'':r.snr.toFixed(2),r.lost,r.rx,r.gps?1:0,r.slot?1:0,r.local?1:0]);
+  log(d,'  '+hubLabel(r)+' '+(r.live?r.spd.toFixed(2)+' m/s from '+r.dir.toFixed(1)+'°':'no wind ('+(HUB_CAL[r.cal]||r.cal)+')')+' · '+r.rssi+' dBm'+
+    (r.local?' BLE':' SNR '+r.snr.toFixed(2)+' · lost '+r.lost)+(r.gps?' · GPS':'')+(r.slot?' slot':''),'hl');
+  hubRender(d);
+}
+function hubRender(d){
+  const u=d.ui.hub;if(!u)return;const h=hubState(d),now=Date.now();
+  const nos=Object.keys(h.stations).map(Number).sort((a,b)=>(a===0)-(b===0)||a-b);
+  u.t.hub.v.textContent=h.info?h.info.id:'—';u.t.fw.v.textContent=h.info?h.info.fw:'—';
+  u.t.n.v.textContent=nos.length;u.t.rec.v.textContent=h.recs;
+  u.stn.textContent='';
+  for(const no of nos){
+    const s=h.stations[no],r=s.r,age=(now-s.at)/1000,fresh=age*1000<HUB_LIVE_MS,live=fresh&&r.live;
+    const tag=el('span',{class:'tag '+(live?'live':fresh?'idle':'stale')},
+      live?'LIVE':fresh?'NO WIND · '+(HUB_CAL[r.cal]||r.cal):(r.local?'NO DATA ':'LoRa LOST ')+age.toFixed(0)+' s');
+    const m=hubMean(s.samples,now,HUB_MEAN_MS),tot=r.lost+r.rx;
+    const t={spd:tile('Speed','m/s'),dir:tile('From','° · mark'),mean:tile('10 s mean','m/s @ °'),sig:tile(r.local?'BLE':'LoRa','dBm · SNR dB'),
+      loss:tile('Loss','%'),age:tile('Age','s'),cal:tile('Calypso','state'),batt:tile('Batt','%')};
+    t.mean.v.className='v small';t.sig.v.className='v small';t.cal.v.className='v small';t.mean.v.style.wordBreak=t.sig.v.style.wordBreak='normal'; // wrap at the ' · ', never inside a number
+    t.spd.v.textContent=live?r.spd.toFixed(2):'—';t.dir.v.textContent=live?r.dir.toFixed(1):'—';
+    t.mean.v.textContent=m?m.spd.toFixed(2)+' @ '+m.dir.toFixed(0):'—';
+    t.sig.v.textContent=r.rssi+(r.local?'':' · '+r.snr.toFixed(2));
+    t.loss.v.textContent=r.local||!tot?'—':(100*r.lost/tot).toFixed(1);
+    t.age.v.textContent=age.toFixed(1);
+    t.cal.v.textContent=HUB_CAL[r.cal]||String(r.cal);t.batt.v.textContent=r.batt>=0?String(r.batt):'—';
+    u.stn.appendChild(el('div',{class:'lbl'},hubLabel(r)+' · '+r.id+(r.gps?' · GPS':'')+(r.slot?' · slotted':''),' ',tag));
+    u.stn.appendChild(el('div',{class:'scs'},t.spd,t.dir,t.mean,t.sig,t.loss,t.age,t.cal,t.batt));
+  }
+  if(!nos.length)u.stn.appendChild(el('div',{class:'note'},'No station records yet.'));
+}
+function hubCsv(d){
+  const h=hubState(d);
+  const head='time_utc,station,board_id,seq,live,speed_ms,dir_from_deg,calypso,calypso_batt_pct,rssi_dbm,snr_db,lost,rx,gps_fix,slotted,local';
+  const a=el('a',{href:URL.createObjectURL(new Blob([head+'\n'+h.rows.map(x=>x.join(',')).join('\n')+'\n'],{type:'text/csv'})),
+    download:'sen-hub-'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv'});
+  document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
+  log(d,'CSV exported ('+h.rows.length+' records).');
+}
 
 /* ---------- Calypso helpers (per device) ---------- */
 function calBump(d,k){d.st[k]=(d.st[k]||0)+1;if(d.ui.cal)d.ui.cal.t[k].v.textContent=d.st[k];}
@@ -1426,7 +1526,7 @@ $('savebtn').addEventListener('click',()=>{
   document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
 });
 $('clearbtn').addEventListener('click',()=>{LOG.length=0;$('log').textContent='';});
-setInterval(()=>DEVICES.forEach(d=>{if(d.profile==='calypso')calTag(d);}),1000);
+setInterval(()=>DEVICES.forEach(d=>{if(d.profile==='calypso')calTag(d);else if(d.profile==='senhub')hubRender(d);}),1000);
 $('mainbtn').addEventListener('click',loadMain);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')loadMain();});
 loadMain();

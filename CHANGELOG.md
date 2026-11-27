@@ -2,6 +2,38 @@
 
 `index.html` is always the current probe; each version is kept alongside it for rollback.
 
+## V1.8.0 — 2026-11-27
+- **SEN LoRa Hub profile (LAB-06 POC).** Connects to the T-Beam Supreme wind hub (`SEN-HUB-xxxx`, firmware S3-0.4.0+) and shows every wind station it hears over LoRa, plus the hub's own Calypso as station 0.
+  - **Matching.** By name (`SEN-HUB-…`) or by its own service (`5e4e0100-…`). The service is now built into the chooser, so it connects with the wide service net off.
+  - **Record format.** One 20-byte record per station update on `5e4e0101` (notify). It fits the default ATT MTU, so no MTU exchange is needed. Layout is `HubRecord` v1 in the firmware's `proto.h`, little-endian:
+    - station number, board ID, LoRa sequence
+    - flags: wind live / GPS fix / slotted / local
+    - Calypso state, Calypso battery
+    - RSSI, SNR × 4
+    - speed in 0.01 m/s, direction FROM in 0.1°
+    - lost and received counts
+
+    Hub info (`5e4e0102`, read) is JSON `{fw,id,rec,max}`. It is whitelisted to those four fields and shown as text only.
+  - **Card.** Hub ID, firmware, station count, record count. Per station:
+    - instant speed, direction FROM (relative to that Calypso's mark; no compass heading yet), 10 s vector mean of the instant readings (computed here; same method as the firmware OLED)
+    - LoRa RSSI/SNR (BLE RSSI for station 0), loss %, age
+    - Calypso state, battery
+    - tag: LIVE, NO WIND · state, or LoRa LOST n s after 3 s without a record
+  - **Export CSV.** One row per record: UTC time, station, board, seq, live, speed, direction, Calypso, battery, RSSI, SNR, lost, rx, GPS, slotted, local.
+  - **Malformed records** (wrong length or version) are rejected and logged. A hub announcing a record version other than 1 gets a warning.
+- **Writes.** None. The hub is read-only from the Lab.
+- **Tests:** new `tests/hubtest.js` (35 checks). The simulated hub replays records generated on the host from the firmware's own `HubRecord` struct, so Lab and firmware are checked against the same bytes. It covers:
+  - every decoded field, including the extremes (−118 dBm, SNR −12.5, battery unknown, lost 65535, rx 40000)
+  - loss %, station order
+  - vector-mean known answers: steady, 350°/10° wrap, opposed, window edge, empty
+  - stale → LoRa LOST → back to LIVE
+  - CSV rows
+  - hostile hub info rendered as text
+  - zero writes, service in the chooser with the wide net on and off, no HTML sinks, no errors
+
+  Results: probetest ALL PASS, capturetest 20/20, unlocktest ALL PASS, lanetest 23/23, rftest 21/21, foldtest 25/25, matchtest 11/11, profiletest 30/30, hubtest 35/35, maindatatest 13/13 (against Main V2.18.1). Real Chromium at 412 and 780 px with three stations on the card: no sideways scroll, no errors.
+- **Known, not part of this release.** `benchmodtest.js` fails 1 of 44 against Main V2.18.1: "physics core verbatim in Main". Main's `wxPres` line changed after Module_Bench V1.0.0 copied the core. `Module_Bench.html` is untouched here, and it needs a re-sync with Main before it graduates.
+
 ## Module_Bench V1.0.0 — 2026-11-17
 New separate page: `Module_Bench.html` (current) + `Module_Bench-V1.0.0.html` (rollback copy). The probe (`index.html`, V1.7.0), `sw.js` and the manifest are unchanged; the existing service worker caches the page on first open (HTML network-first).
 - **Flight view (BENCH-09, Lab first).** Animated flow around a slug flying to the right. The shape is the Design Bench geometry (`benchGeom`). Shows a laminar nose, the boundary layer tripping at the engraved band (owner ruling: smooth slug, but engraved by the barrel), separation on the boat tail, the recirculation bubble and the wake.
