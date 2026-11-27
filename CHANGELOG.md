@@ -2,6 +2,31 @@
 
 `index.html` is always the current probe; each version is kept alongside it for rollback.
 
+## V1.9.0 — 2026-11-27
+- **Real time for every hub reading (record v2, hub firmware S4-0.5.0+).**
+  - **Problem.** Found in the owner's first phone test of V1.8.0. While the Probe was in the background, Android kept the Bluetooth link up but held the notifications. When the owner came back, 852 records (8 minutes of both stations) arrived within 0.75 s and were all stamped with that moment. In real use that would show 8-minute-old wind as LIVE, put it into the "last 10 s" mean, and give the CSV wrong times.
+  - **Record v2.** The hub firmware now stamps each reading with its own clock at the moment the reading arrived: 24-bit ms, in the bytes of the old spare byte and `rx` counter. The record is still 20 bytes.
+  - **Placing readings on the phone clock.** The Probe maps the hub clock to the phone clock through the smallest arrival-minus-hub-time it has seen, i.e. from readings that arrived promptly. Each reading is then placed at its real time:
+    - LIVE, age and the 10 s mean all use that time.
+    - Readings placed more than 2 s before arrival are counted in a new **Arrived late** tile and logged with how late they were.
+    - The CSV keeps their real times.
+  - **Clock edge cases.** The 24-bit wrap (every 4.66 h) is unwrapped. A hub clock going back more than 10 s means a restart and resets the mapping. Every (re)connect also resets it, because a hub restart always drops the link.
+  - **v1 records** (hub firmware S3) are still accepted, with arrival time as before.
+- **Loss % for v2 records.** Measured since connecting, as Δlost / Δseq, because v2 no longer carries `rx`. Rebased when a station restarts. v1 keeps the hub's own lost / (lost + rx).
+- **Calm.** Below 0.2 m/s, "From" shows **calm**, the 10 s mean shows "· calm", and the tag reads **LIVE · calm**. The Calypso repeats its last direction when the cups are still; the owner's V1.8.0 log has "0.00 m/s from 201°" for minutes on end. The CSV keeps the raw direction.
+- **CSV.** Four columns added at the end: `hub_ms, arrival_utc, late_s, record_v`. `time_utc` is now the reading's real time.
+- **Tests:** `hubtest.js` 35 → 54 checks. New v2 reference records come from the firmware struct, and the test builder is checked against them byte for byte. Mocked page clock (`Date.now`) for:
+  - 8-minute backlog in one burst: LIVE from the newest reading only; 10 s mean 2.00 @ 90 and not the old 9 m/s; 477 late; CSV real times
+  - 24-bit wrap
+  - hub restart
+  - reconnect after a hub reboot
+  - loss since connect (0.4 % for 2 of 483)
+  - calm
+
+  Changed on purpose: station 0 at 0.00 m/s now shows calm; record v2 is no longer rejected (v3 is); CSV rows carry the four new columns. Against V1.8.0 the new checks fail (15 fails, then a crash on the v2 CSV). probetest ALL PASS, capturetest 20/20, unlocktest ALL PASS, lanetest 23/23, rftest 21/21, foldtest 25/25, matchtest 11/11, profiletest 30/30, hubtest 54/54, maindatatest 13/13 (Main V2.18.1). Real Chromium 412 / 780 px with v2 records: no sideways scroll, no errors.
+- **Known, unchanged:** `benchmodtest.js` still 43/44 (Module_Bench core drift vs Main V2.18.1, see V1.8.0).
+- **Open item for Main:** Main's direct Calypso driver also stamps readings by arrival. The same Android background hold-back could make old wind look live on resume, which matters for the stale-wind indicator and the wind-average window. The Calypso has no clock of its own, so the fix there would be discarding or flagging a backlog burst on resume. Not changed here.
+
 ## V1.8.0 — 2026-11-27
 - **SEN LoRa Hub profile (LAB-06 POC).** Connects to the T-Beam Supreme wind hub (`SEN-HUB-xxxx`, firmware S3-0.4.0+) and shows every wind station it hears over LoRa, plus the hub's own Calypso as station 0.
   - **Matching.** By name (`SEN-HUB-…`) or by its own service (`5e4e0100-…`). The service is now built into the chooser, so it connects with the wide service net off.

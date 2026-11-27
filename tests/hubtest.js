@@ -3,6 +3,10 @@
 // decoding of every field, loss %, live / no-wind / LoRa-lost states, the hub's own Calypso as station 0, the
 // 10 s vector mean (known answers), malformed records rejected, hub info whitelisted and shown as text only,
 // CSV export, the service named in the chooser, and ZERO writes to the hub.
+// V1.9.0 (firmware S4, record v2): the hub's own clock places every reading at its real time — an 8-minute
+// backlog that Android delivers in one burst after the app was in the background is never shown as LIVE nor
+// counted in the 10 s mean, and keeps its real times in the CSV; 24-bit clock wrap; hub restart; calm (< 0.2 m/s);
+// loss since connecting from Δlost / Δseq. A mocked page clock (window.Date.now) drives these cases.
 // Usage: node hubtest.js <probe index.html>   (needs jsdom)
 const {JSDOM}=require('jsdom'),fs=require('fs');
 const FILE=process.argv[2]||'../index.html';
@@ -69,13 +73,13 @@ chk('S1 tagged LIVE',[...c.querySelectorAll('.lbl')].find(x=>x.textContent.start
 chk('S2 not live: speed —, tag NO WIND · retrying',tileVal(c,'S2','Speed')==='—'&&/NO WIND · retrying/.test([...c.querySelectorAll('.lbl')].find(x=>x.textContent.startsWith('S2')).textContent));
 chk('S2 extremes: −118 dBm, SNR −12.50, battery unknown, lost 65535 of 105535',tileVal(c,'S2','LoRa')==='-118 · -12.50'&&tileVal(c,'S2','Calypso')==='retrying'&&tileVal(c,'S2','Batt')==='—'&&tileVal(c,'S2','Loss')===(100*65535/105535).toFixed(1));
 chk('station 0 = Hub Calypso, BLE −71 dBm, no SNR, no loss figure',tileVal(c,'Hub Calypso','BLE')==='-71'&&tileVal(c,'Hub Calypso','Loss')==='—');
-chk('station 0 live at 0.00 m/s from 359.9°',tileVal(c,'Hub Calypso','Speed')==='0.00'&&tileVal(c,'Hub Calypso','From')==='359.9');
+chk('station 0 live at 0.00 m/s → From shows calm (V1.9.0), tag LIVE · calm',tileVal(c,'Hub Calypso','Speed')==='0.00'&&tileVal(c,'Hub Calypso','From')==='calm'&&/LIVE · calm/.test([...c.querySelectorAll('.lbl')].find(x=>x.textContent.startsWith('Hub Calypso')).textContent));
 const order=[...c.querySelectorAll('.lbl')].map(x=>x.textContent.split(' · ')[0]).filter(x=>/^(S\d|Hub Calypso)/.test(x));
 chk('order S1, S2, then the hub\'s own Calypso',order.join(',')==='S1,S2,Hub Calypso',order.join(','));
 // ---- malformed records ----
 const before=w.document.querySelectorAll('.lbl').length;
-HUB.emit(hex(REC.S1_LIVE).slice(0,19));const v2=hex(REC.S1_LIVE);v2[0]=2;HUB.emit(v2);await sleep(50);
-chk('19-byte record and record v2 rejected and logged, nothing added',(($('log').textContent.match(/not a hub record/g)||[]).length===2)&&w.document.querySelectorAll('.lbl').length===before);
+HUB.emit(hex(REC.S1_LIVE).slice(0,19));const v3=hex(REC.S1_LIVE);v3[0]=3;HUB.emit(v3);await sleep(50);
+chk('19-byte record and record v3 rejected and logged, nothing added',(($('log').textContent.match(/not a hub record/g)||[]).length===2)&&w.document.querySelectorAll('.lbl').length===before);
 // ---- vector mean (known answers) ----
 const hm=w.hubMean;
 const m1=hm([{t:0,spd:4,dir:90},{t:1000,spd:4,dir:90}],1000,10000);
@@ -102,16 +106,79 @@ const btn=[...c.querySelectorAll('button')].find(b=>b.textContent==='Export CSV'
 const csv=w.downloads.length?await w.downloads[w.downloads.length-1].text():'';
 const lines=csv.trim().split('\n');
 chk('CSV: header + one row per valid record (7)',lines[0].startsWith('time_utc,station,board_id,seq,live,speed_ms,dir_from_deg')&&lines.length===8,lines.length+' lines');
-chk('CSV: S1 row values',/,1,F009,1234,1,4\.23,270\.5,streaming,85,-33,9\.25,7,93,1,1,0$/.test(lines[1]),lines[1]);
-chk('CSV: station 0 row has no SNR and local=1',/,0,68FE,17,1,0\.00,359\.9,streaming,60,-71,,0,17,0,0,1$/.test(lines[3]),lines[3]);
+chk('CSV: S1 row values (v1: rx kept, no hub clock, record_v 1)',/,1,F009,1234,1,4\.23,270\.5,streaming,85,-33,9\.25,7,93,1,1,0,,[0-9T:.Z-]+,0\.000,1$/.test(lines[1]),lines[1]);
+chk('CSV: station 0 row has no SNR and local=1 (raw direction kept in the data)',/,0,68FE,17,1,0\.00,359\.9,streaming,60,-71,,0,17,0,0,1,,[0-9T:.Z-]+,0\.000,1$/.test(lines[3]),lines[3]);
 // ---- hostile hub info: whitelisted, text only ----
-const EVIL=mkHub('SEN-HUB-EVIL','{"fw":"<img src=x onerror=alert(1)>","id":"<b>X</b>","rec":2,"max":"9","extra":{"a":1}}');EVIL.id='idEvil';
+const EVIL=mkHub('SEN-HUB-EVIL','{"fw":"<img src=x onerror=alert(1)>","id":"<b>X</b>","rec":3,"max":"9","extra":{"a":1}}');EVIL.id='idEvil';
 queue.push(EVIL);click($('addbtn'));await sleep(1500);
 const ce=card('SEN-HUB-EVIL');
 chk('hostile info shown as text only (no element injected)',ce&&ce.querySelector('img')===null&&ce.querySelector('b')===null&&topTile(ce,'Firmware').startsWith('<img src=x')&&topTile(ce,'Hub')==='<b>X</b>');
-chk('record v2 announced by the hub → warning logged',/decodes record v1 only/.test($('log').textContent));
+chk('record v3 announced by the hub → warning logged',/decodes record v1 and v2 only/.test($('log').textContent));
+// ---- V1.9.0: record v2 (hub clock) ----
+const V2GOLD={ // generated by the firmware struct (test/rec2.cpp, firmware S4-0.5.0)
+  S1_LIVE:'020109f0d204070455df25a701910a0700563412', // S1 F009 seq 1234 live+gps+slot, 85 %, -33 dBm, SNR 9.25, 4.23 m/s from 270.5°, lost 7, hub 0x123456 ms
+  S2_CALM:'0202fe68f401010464bb300000da070a00efcdab', // S2 68FE seq 500 live, 0.00 m/s (last dir 201.0°), -69 dBm, SNR 12.0, lost 10, hub 0xABCDEF
+  S1_WRAP:'020109f0d304010455df25f40184030700050000'};// hub clock 0x1000005 truncated to 24 bit = 5
+function rec2(o){ // test-side builder of the v2 layout, checked against the firmware bytes below
+  const b=new Uint8Array(20),v=new DataView(b.buffer);
+  v.setUint8(0,2);v.setUint8(1,o.no);v.setUint16(2,o.id,true);v.setUint16(4,o.seq&0xffff,true);v.setUint8(6,o.flags);v.setUint8(7,o.cal);
+  v.setInt8(8,o.batt);v.setInt8(9,o.rssi);v.setInt8(10,Math.round(o.snr*4));v.setUint16(11,Math.round(o.spd*100),true);
+  v.setUint16(13,Math.round(o.dir*10)%3600,true);v.setUint16(15,o.lost,true);const ms=o.ms&0xffffff;b[17]=ms&255;b[18]=(ms>>8)&255;b[19]=(ms>>16)&255;return b;}
+const hx=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join('');
+chk('test builder = firmware bytes (all three v2 reference records)',
+  hx(rec2({no:1,id:0xF009,seq:1234,flags:7,cal:4,batt:85,rssi:-33,snr:9.25,spd:4.23,dir:270.5,lost:7,ms:0x123456}))===V2GOLD.S1_LIVE&&
+  hx(rec2({no:2,id:0x68FE,seq:500,flags:1,cal:4,batt:100,rssi:-69,snr:12,spd:0,dir:201,lost:10,ms:0xABCDEF}))===V2GOLD.S2_CALM&&
+  hx(rec2({no:1,id:0xF009,seq:1235,flags:1,cal:4,batt:85,rssi:-33,snr:9.25,spd:5,dir:90,lost:7,ms:0x1000005}))===V2GOLD.S1_WRAP);
+const realNow=w.Date.now.bind(w.Date);let fake=Date.UTC(2026,10,27,18,0,0);w.Date.now=()=>fake;
+const H2=mkHub('SEN-HUB-B2B2','{"fw":"S4-0.5.0","id":"B2B2","rec":2,"max":4}');H2.id='idB2';
+queue.push(H2);click($('addbtn'));await sleep(1500);
+const c2=card('SEN-HUB-B2B2');
+chk('hub announcing record v2 → no warning',!/SEN-HUB-B2B2[\s\S]*decodes record v1 and v2 only/.test($('log').textContent)||($('log').textContent.match(/decodes record v1 and v2 only/g)||[]).length===1);
+const T0=fake,H0=0x100000;
+H2.emit(hex(V2GOLD.S1_LIVE));H2.emit(hex(V2GOLD.S2_CALM));await sleep(50);
+chk('v2 decode: S1 4.23 m/s from 270.5, −33 · 9.25, GPS + slotted',tileVal(c2,'S1','Speed')==='4.23'&&tileVal(c2,'S1','From')==='270.5'&&tileVal(c2,'S1','LoRa')==='-33 · 9.25'&&/S1 · F009 · GPS · slotted/.test(c2.textContent));
+chk('v2 calm: S2 0.00 m/s → From "calm", tag LIVE · calm, 10 s mean "0.00 · calm"',tileVal(c2,'S2','From')==='calm'&&tileVal(c2,'S2','10 s mean')==='0.00 · calm'&&/LIVE · calm/.test([...c2.querySelectorAll('.lbl')].find(x=>x.textContent.startsWith('S2')).textContent));
+chk('v2 loss tile: first record → "—" (since connect, nothing to compare yet)',tileVal(c2,'S1','Loss')==='—');
+// fresh mapping for the backlog scenario: S3 on a new hub so the golden records' clock values don't interfere
+const H3=mkHub('SEN-HUB-C3C3','{"fw":"S4-0.5.0","id":"C3C3","rec":2,"max":4}');H3.id='idC3';
+queue.push(H3);click($('addbtn'));await sleep(1500);
+const c3=card('SEN-HUB-C3C3');
+const r1=(seq,ms,spd,dir,lost)=>rec2({no:1,id:0xF009,seq,flags:1,cal:4,batt:90,rssi:-60,snr:12,spd,dir,lost,ms});
+fake=T0;H3.emit(r1(100,H0,2,90,0));                        // arrives promptly: phone learns the hub clock
+fake=T0+480000;                                              // the app was in the background for 8 minutes…
+for(let i=1;i<=480;i++)H3.emit(i<=469?r1(100+i,H0+1000*i,9,180,0):r1(100+i,H0+1000*i,2,90,0)); // …then Android delivers it all at once
+await sleep(80);
+chk('backlog: newest reading measured now → S1 LIVE 2.00 m/s',tileVal(c3,'S1','Speed')==='2.00'&&[...c3.querySelectorAll('.lbl')].find(x=>x.textContent.startsWith('S1')).querySelector('.tag.live')!=null);
+chk('backlog: 10 s mean uses only the last 10 s (2.00 @ 90), not the 8-minute-old 9 m/s',tileVal(c3,'S1','10 s mean')==='2.00 @ 90',tileVal(c3,'S1','10 s mean'));
+chk('backlog: "Arrived late" counts the 477 readings placed > 2 s before arrival',topTile(c3,'Arrived late')==='477',topTile(c3,'Arrived late'));
+chk('backlog: log says how late (first one 479 s)',/arrived 479 s late/.test($('log').textContent));
+chk('v2 loss since connect: no gaps → 0.0 %',tileVal(c3,'S1','Loss')==='0.0');
+fake=T0+481500;H3.emit(r1(583,H0+481500,2,90,2));await sleep(30);   // seq 581, 582 lost
+chk('v2 loss since connect: 2 lost of 483 sent = 0.4 %',tileVal(c3,'S1','Loss')==='0.4',tileVal(c3,'S1','Loss'));
+const b3=[...c3.querySelectorAll('button')].find(b=>b.textContent==='Export CSV');click(b3);await sleep(30);
+const csv3=(await w.downloads[w.downloads.length-1].text()).trim().split('\n');
+const row=n=>csv3[n].split(',');
+chk('CSV v2: header ends hub_ms,arrival_utc,late_s,record_v',csv3[0].endsWith('hub_ms,arrival_utc,late_s,record_v'));
+chk('CSV v2: backlog rows keep their real times (first 18:00:01, arrived 18:08:00, 479 s late)',row(2)[0]==='2026-11-27T18:00:01.000Z'&&row(2)[17]==='2026-11-27T18:08:00.000Z'&&row(2)[18]==='479.000'&&row(2)[19]==='2',row(2).join(','));
+chk('CSV v2: the newest backlog row is on time (0.000 s late)',row(481)[0]==='2026-11-27T18:08:00.000Z'&&row(481)[18]==='0.000');
+fake=T0+485600;await sleep(1100);
+chk('no record for 4 s (mocked clock) → LoRa LOST 4 s',/LoRa LOST 4 s/.test([...c3.querySelectorAll('.lbl')].find(x=>x.textContent.startsWith('S1')).textContent));
+// 24-bit wrap and restart on a fresh hub
+const H4=mkHub('SEN-HUB-D4D4','{"fw":"S4-0.5.0","id":"D4D4","rec":2,"max":4}');H4.id='idD4';
+queue.push(H4);click($('addbtn'));await sleep(1500);const c4=card('SEN-HUB-D4D4');
+const T1=fake;H4.emit(r1(10,0xFFFFF0,3,45,0));fake=T1+1000;H4.emit(r1(11,0xFFFFF0+1000,3,45,0));await sleep(30); // second one wraps to 0x0003D8
+chk('24-bit hub clock wrap: reading on time, nothing late, no restart',topTile(c4,'Arrived late')==='0'&&!/SEN-HUB-D4D4[^\n]*hub restarted/.test($('log').textContent)&&tileVal(c4,'S1','Age')==='0.0');
+fake=T1+60000;H4.emit(r1(12,0xFFFFF0+60000,3,45,0));fake=T1+61000;H4.emit(r1(0,300,3,45,0));await sleep(30);  // hub clock back to 300 ms
+chk('hub clock goes back > 10 s → restart logged, mapping reset, reading on time',/hub restarted, time mapping reset/.test($('log').textContent)&&tileVal(c4,'S1','Age')==='0.0'&&topTile(c4,'Arrived late')==='0');
+chk('station restart (seq back to 0) rebases the loss → —',tileVal(c4,'S1','Loss')==='—');
+// reconnect resets the mapping (a hub restart always drops the link)
+const before4=w.DEVICES?null:null;H4.gatt.disconnect();await sleep(100);
+fake=T1+70000;[...c4.querySelectorAll('button')].find(b=>b.textContent==='Connect').click();await sleep(1500);
+fake=T1+71000;H4.emit(r1(1,200,3,45,0));await sleep(30);   // rebooted hub during the gap: clock 200 ms, only 100 ms below the last
+chk('reconnect resets the clock mapping: a just-rebooted hub is on time (not 59 s late)',tileVal(c4,'S1','Age')==='0.0'&&topTile(c4,'Arrived late')==='0');
+w.Date.now=realNow;
 // ---- safety ----
-chk('ZERO writes to either hub',HUB.writes.length===0&&EVIL.writes.length===0);
+chk('ZERO writes to any hub',[HUB,EVIL,H2,H3,H4].every(x=>x.writes.length===0));
 $('optWide').checked=false;queue.push(mkHub('SEN-HUB-0003','{}'));click($('addbtn'));await sleep(800);
 chk('…hub service also named with the wide net off',has(opts[opts.length-1]));
 HUB.gatt.disconnect();await sleep(100);

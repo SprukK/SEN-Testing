@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0a0c0f">
-<title>SEN BLE Probe V1.8.0</title>
+<title>SEN BLE Probe V1.9.0</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="probe-icon-192.png">
 <link rel="apple-touch-icon" href="probe-icon-192.png">
@@ -99,7 +99,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 </style>
 </head>
 <body>
-<h1>SEN · BLE Probe <span style="font-size:11px;color:var(--text3)">V1.8.0</span></h1>
+<h1>SEN · BLE Probe <span style="font-size:11px;color:var(--text3)">V1.9.0</span></h1>
 <div class="sub">Multi-device BLE diagnostic for the SEN platform. Device profiles: Calypso Mini (wind), FX Pocket Pro (chrono, GATT), FX True Ballistic (radar, GATT), FX Pocket V2/D1 (chrono, broadcast), LabRadar LX (chrono), Element Titan / Helix and AEA BC1500 (rangefinders), Generic (anything else). Chrome on Android or desktop, HTTPS only.</div>
 <div class="strip" id="strip" aria-label="Devices"></div>
 
@@ -220,7 +220,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 
 <script>
 'use strict';
-const VERSION='1.8.0';
+const VERSION='1.9.0';
 const ISSC='49535343-fe7d-4ae5-8fa9-9fafd205e455';
 const NUS='6e400001-b5a3-f393-e0a9-e50e24dcca9e';
 const VRS='5445883a-3cab-42e5-b625-ca4e243f5a2c', VRS_VEL='5445883a-3cab-42e5-b625-ca4e243f5a2d', VRS_CMD='5445883a-3cab-42e5-b625-ca4e243f5a2e';
@@ -672,17 +672,18 @@ const PROFILES={
     match:(d)=>/^SEN-HUB-/i.test(d.name||'')||d.svcs.has(HUB_SVC),
     need:[HUB_STN],
     ui(d,box){
-      const t={hub:tile('Hub'),fw:tile('Firmware'),n:tile('Stations'),rec:tile('Records')};
+      const t={hub:tile('Hub'),fw:tile('Firmware'),n:tile('Stations'),rec:tile('Records'),late:tile('Arrived late','records')};
       t.hub.v.className='v small';t.fw.v.className='v small';
-      box.appendChild(el('div',{class:'scs'},t.hub,t.fw,t.n,t.rec));
+      box.appendChild(el('div',{class:'scs'},t.hub,t.fw,t.n,t.rec,t.late));
       const stn=el('div');box.appendChild(stn);
       box.appendChild(el('div',{class:'row',style:'margin-top:8px'},
         el('button',{class:'sm',onclick:()=>hubCsv(d)},'Export CSV'),
         el('button',{class:'sm warn',onclick:()=>{d.st.hub=null;hubRender(d);log(d,'Hub stations cleared.');}},'Clear')));
-      box.appendChild(el('div',{class:'note'},'Wind stations heard by the hub over LoRa (S1, S2 …) and the hub\'s own Calypso (station 0). Speed is the instant reading; direction is where the wind comes FROM, relative to each Calypso\'s mark (no compass heading applied yet). The 10 s figure is the vector mean of the instant readings, computed here. A station counts as live for 3 s after its last record. Nothing is written to the hub.'));
+      box.appendChild(el('div',{class:'note'},'Wind stations heard by the hub over LoRa (S1, S2 …) and the hub\'s own Calypso (station 0). Speed is the instant reading; direction is where the wind comes FROM, relative to each Calypso\'s mark (no compass heading applied yet). The 10 s figure is the vector mean of the instant readings, computed here. A station counts as live for 3 s after its last record. Below 0.2 m/s the direction shows as calm (the Calypso repeats its last direction). Each reading is placed at the time the hub received it (hub firmware S4+), so readings Android held back while the app was in the background are never shown as live or counted in the 10 s mean; they are kept in the CSV at their real time. Nothing is written to the hub.'));
       d.ui.hub={t,stn};hubRender(d);
     },
-    async init(d){
+    async init(d){ // every (re)connect: a hub restart always drops the link, so learn its clock again
+      if(d.st.hub)d.st.hub.clock=null;
       const c=d.chars.get(HUB_INFO);if(!c)return;
       try{const v=new Uint8Array((await c.readValue()).buffer);hubInfo(d,new TextDecoder().decode(v));}
       catch(e){log(d,'  hub info read failed: '+e.message,'er');}
@@ -721,60 +722,97 @@ async function lrStart(d){
 function lrStartPoll(d){if(d.st.lrPoll)return;d.st.lrPoll=setInterval(()=>{if(d.connected)lrSend(d,0x01);},10000);lrSend(d,0x01);}
 function lrStopPoll(d){if(d.st.lrPoll){clearInterval(d.st.lrPoll);d.st.lrPoll=null;}}
 
-/* ---------- V1.8.0 SEN LoRa Hub helpers (per device) ---------- */
+/* ---------- V1.8.0 SEN LoRa Hub helpers (per device); V1.9.0: record v2 hub clock, calm ---------- */
 const HUB_CAL=['off','connecting','unlocking','LOCKED','streaming','signal lost','retrying']; // firmware CalState
 const HUB_LIVE_MS=3000, HUB_MEAN_MS=10000, HUB_KEEP_MS=120000, HUB_ROWS_MAX=50000;
-function hubParse(b){ // 20-byte record, little-endian; anything else is rejected
-  if(!b||b.length!==20||b[0]!==1)return null;
-  const v=new DataView(b.buffer,b.byteOffset,20),f=v.getUint8(6);
-  return {no:v.getUint8(1),id:v.getUint16(2,true).toString(16).toUpperCase().padStart(4,'0'),seq:v.getUint16(4,true),
-    live:!!(f&1),gps:!!(f&2),slot:!!(f&4),local:!!(f&8),cal:v.getUint8(7),batt:v.getInt8(8),rssi:v.getInt8(9),
-    snr:v.getInt8(10)/4,spd:v.getUint16(12,true)/100,dir:v.getUint16(14,true)/10,lost:v.getUint16(16,true),rx:v.getUint16(18,true)};
+const HUB_CALM=0.2;      // m/s: below this the Calypso's direction is its last one, not a reading → "calm"
+const HUB_LATE_MS=2000;  // a reading placed this far before its arrival came in late (app was in the background)
+function hubParse(b){ // 20-byte record, little-endian, v1 or v2; anything else is rejected
+  if(!b||b.length!==20||(b[0]!==1&&b[0]!==2))return null;
+  const v=new DataView(b.buffer,b.byteOffset,20),f=v.getUint8(6),v2=b[0]===2;
+  const r={ver:b[0],no:v.getUint8(1),id:v.getUint16(2,true).toString(16).toUpperCase().padStart(4,'0'),seq:v.getUint16(4,true),
+    live:!!(f&1),gps:!!(f&2),slot:!!(f&4),local:!!(f&8),cal:v.getUint8(7),batt:v.getInt8(8),rssi:v.getInt8(9),snr:v.getInt8(10)/4,
+    spd:v.getUint16(v2?11:12,true)/100,dir:v.getUint16(v2?13:14,true)/10,lost:v.getUint16(v2?15:16,true)};
+  if(v2)r.hubMs=b[17]|(b[18]<<8)|(b[19]<<16); // hub clock when the reading arrived, 24 bit
+  else r.rx=v.getUint16(18,true);
+  return r;
+}
+/* v2: place a reading at its real time. Hub clock → phone clock through the smallest (arrival − hub time) seen,
+   i.e. from records that arrived promptly; Android holds notifications back while the app is in the background,
+   and those later arrive in a burst. 24-bit wrap (4.66 h) is unwrapped; a hub clock going back > 10 s means the
+   hub restarted, so the mapping starts again. v1 records have no hub clock: arrival time. */
+function hubEventTime(h,r,arrival){
+  if(r.hubMs==null)return arrival;
+  const c=h.clock||(h.clock={ext:0,last:null,offset:null,restarts:0});
+  let t=c.ext+r.hubMs;
+  if(c.last!=null&&t<c.last-0x800000){c.ext+=0x1000000;t+=0x1000000;}
+  else if(c.last!=null&&t<c.last-10000){c.ext=0;t=r.hubMs;c.offset=null;c.last=null;c.restarts++;}
+  c.last=c.last==null?t:Math.max(c.last,t);
+  const off=arrival-t;
+  if(c.offset==null||off<c.offset)c.offset=off;
+  return Math.min(arrival,t+c.offset);
 }
 function hubMean(samples,now,win){ // vector mean of instant readings: speed of the mean vector + its direction
   let u=0,w=0,n=0;
-  for(const s of samples){if(now-s.t>win)continue;const a=s.dir*Math.PI/180;u+=s.spd*Math.sin(a);w+=s.spd*Math.cos(a);n++;}
+  for(const s of samples){if(now-s.t>win||s.t>now)continue;const a=s.dir*Math.PI/180;u+=s.spd*Math.sin(a);w+=s.spd*Math.cos(a);n++;}
   if(!n)return null;
   return {spd:Math.hypot(u,w)/n,dir:(Math.atan2(u,w)*180/Math.PI+360)%360,n};
 }
-function hubState(d){return d.st.hub||(d.st.hub={stations:{},rows:[],recs:0});}
+function hubState(d){return d.st.hub||(d.st.hub={stations:{},rows:[],recs:0,late:0});}
 function hubLabel(r){return r.no===0?'Hub Calypso':'S'+r.no;}
+function hubWind(r){return r.spd<HUB_CALM?r.spd.toFixed(2)+' m/s calm':r.spd.toFixed(2)+' m/s from '+r.dir.toFixed(1)+'°';}
+/* Loss since connecting (v2): packets lost / packets sent = Δlost / Δseq. Rebased when the station restarts
+   (new board or its sequence jumps back). v1 records carry the hub's own received count. */
+function hubLoss(s,r){
+  if(r.rx!=null){const tot=r.lost+r.rx;return tot?100*r.lost/tot:null;}
+  const L=s.loss;
+  if(!L||L.id!==r.id||((r.seq-L.lastSeq)&0xffff)>=1000){s.loss={id:r.id,seq0:r.seq,ext:0,lastSeq:r.seq,lost0:r.lost,span:0,lost:0};return null;}
+  if(r.seq<L.lastSeq)L.ext+=0x10000;
+  L.lastSeq=r.seq;L.span=L.ext+r.seq-L.seq0;L.lost=r.lost-L.lost0;
+  return L.span>0?100*L.lost/L.span:null;
+}
 function hubInfo(d,txt){ // whitelist: only these fields, only as text
   let j=null;try{j=JSON.parse(txt);}catch(e){log(d,'  hub info is not JSON: "'+txt.slice(0,60)+'"','er');return;}
   const h=hubState(d),str=(x,n)=>typeof x==='string'?x.slice(0,n):'';
   h.info={fw:str(j&&j.fw,24),id:str(j&&j.id,8),rec:Number.isInteger(j&&j.rec)?j.rec:null,max:Number.isInteger(j&&j.max)?j.max:null};
   log(d,'  hub '+h.info.id+' firmware '+h.info.fw+' · record v'+h.info.rec+' · up to '+h.info.max+' stations','hl');
-  if(h.info.rec!==1)log(d,'  this Lab decodes record v1 only: update the Lab or the hub firmware','er');
+  if(h.info.rec!==1&&h.info.rec!==2)log(d,'  this Lab decodes record v1 and v2 only: update the Lab or the hub firmware','er');
   hubRender(d);
 }
-function hubAdd(d,r,now){
+function hubAdd(d,r,arrival){
   const h=hubState(d),s=h.stations[r.no]||(h.stations[r.no]={samples:[]});
-  s.r=r;s.at=now;h.recs++;
-  if(r.live){s.samples.push({t:now,spd:r.spd,dir:r.dir});while(s.samples.length&&now-s.samples[0].t>HUB_KEEP_MS)s.samples.shift();}
-  if(h.rows.length<HUB_ROWS_MAX)h.rows.push([new Date(now).toISOString(),r.no,r.id,r.seq,r.live?1:0,r.live?r.spd.toFixed(2):'',r.live?r.dir.toFixed(1):'',
-    HUB_CAL[r.cal]||String(r.cal),r.batt,r.rssi,r.local?'':r.snr.toFixed(2),r.lost,r.rx,r.gps?1:0,r.slot?1:0,r.local?1:0]);
-  log(d,'  '+hubLabel(r)+' '+(r.live?r.spd.toFixed(2)+' m/s from '+r.dir.toFixed(1)+'°':'no wind ('+(HUB_CAL[r.cal]||r.cal)+')')+' · '+r.rssi+' dBm'+
-    (r.local?' BLE':' SNR '+r.snr.toFixed(2)+' · lost '+r.lost)+(r.gps?' · GPS':'')+(r.slot?' slot':''),'hl');
+  const restarts=h.clock?h.clock.restarts:0,t=hubEventTime(h,r,arrival),late=arrival-t;
+  if(h.clock&&h.clock.restarts>restarts)log(d,'  hub clock went back: hub restarted, time mapping reset','hl');
+  h.recs++;if(late>HUB_LATE_MS)h.late++;
+  if(s.at==null||t>=s.at){s.r=r;s.at=t;}
+  s.loss_pct=hubLoss(s,r);
+  if(r.live){s.samples.push({t,spd:r.spd,dir:r.dir});while(s.samples.length&&arrival-s.samples[0].t>HUB_KEEP_MS)s.samples.shift();}
+  if(h.rows.length<HUB_ROWS_MAX)h.rows.push([new Date(t).toISOString(),r.no,r.id,r.seq,r.live?1:0,r.live?r.spd.toFixed(2):'',r.live?r.dir.toFixed(1):'',
+    HUB_CAL[r.cal]||String(r.cal),r.batt,r.rssi,r.local?'':r.snr.toFixed(2),r.lost,r.rx!=null?r.rx:'',r.gps?1:0,r.slot?1:0,r.local?1:0,
+    r.hubMs!=null?r.hubMs:'',new Date(arrival).toISOString(),(late/1000).toFixed(3),r.ver]);
+  log(d,'  '+hubLabel(r)+' '+(r.live?hubWind(r):'no wind ('+(HUB_CAL[r.cal]||r.cal)+')')+' · '+r.rssi+' dBm'+
+    (r.local?' BLE':' SNR '+r.snr.toFixed(2)+' · lost '+r.lost)+(r.gps?' · GPS':'')+(r.slot?' slot':'')+
+    (late>HUB_LATE_MS?' · arrived '+(late/1000).toFixed(0)+' s late':''),late>HUB_LATE_MS?'other':'hl');
   hubRender(d);
 }
 function hubRender(d){
   const u=d.ui.hub;if(!u)return;const h=hubState(d),now=Date.now();
   const nos=Object.keys(h.stations).map(Number).sort((a,b)=>(a===0)-(b===0)||a-b);
   u.t.hub.v.textContent=h.info?h.info.id:'—';u.t.fw.v.textContent=h.info?h.info.fw:'—';
-  u.t.n.v.textContent=nos.length;u.t.rec.v.textContent=h.recs;
+  u.t.n.v.textContent=nos.length;u.t.rec.v.textContent=h.recs;u.t.late.v.textContent=h.late;
   u.stn.textContent='';
   for(const no of nos){
-    const s=h.stations[no],r=s.r,age=(now-s.at)/1000,fresh=age*1000<HUB_LIVE_MS,live=fresh&&r.live;
+    const s=h.stations[no],r=s.r,age=Math.max(0,(now-s.at)/1000),fresh=age*1000<HUB_LIVE_MS,live=fresh&&r.live,calm=live&&r.spd<HUB_CALM;
     const tag=el('span',{class:'tag '+(live?'live':fresh?'idle':'stale')},
-      live?'LIVE':fresh?'NO WIND · '+(HUB_CAL[r.cal]||r.cal):(r.local?'NO DATA ':'LoRa LOST ')+age.toFixed(0)+' s');
-    const m=hubMean(s.samples,now,HUB_MEAN_MS),tot=r.lost+r.rx;
+      live?(calm?'LIVE · calm':'LIVE'):fresh?'NO WIND · '+(HUB_CAL[r.cal]||r.cal):(r.local?'NO DATA ':'LoRa LOST ')+age.toFixed(0)+' s');
+    const m=hubMean(s.samples,now,HUB_MEAN_MS);
     const t={spd:tile('Speed','m/s'),dir:tile('From','° · mark'),mean:tile('10 s mean','m/s @ °'),sig:tile(r.local?'BLE':'LoRa','dBm · SNR dB'),
-      loss:tile('Loss','%'),age:tile('Age','s'),cal:tile('Calypso','state'),batt:tile('Batt','%')};
+      loss:tile('Loss',r.rx!=null?'%':'% since connect'),age:tile('Age','s'),cal:tile('Calypso','state'),batt:tile('Batt','%')};
     t.mean.v.className='v small';t.sig.v.className='v small';t.cal.v.className='v small';t.mean.v.style.wordBreak=t.sig.v.style.wordBreak='normal'; // wrap at the ' · ', never inside a number
-    t.spd.v.textContent=live?r.spd.toFixed(2):'—';t.dir.v.textContent=live?r.dir.toFixed(1):'—';
-    t.mean.v.textContent=m?m.spd.toFixed(2)+' @ '+m.dir.toFixed(0):'—';
+    t.spd.v.textContent=live?r.spd.toFixed(2):'—';t.dir.v.textContent=live?(calm?'calm':r.dir.toFixed(1)):'—';
+    t.mean.v.textContent=m?m.spd.toFixed(2)+(m.spd<HUB_CALM?' · calm':' @ '+m.dir.toFixed(0)):'—';
     t.sig.v.textContent=r.rssi+(r.local?'':' · '+r.snr.toFixed(2));
-    t.loss.v.textContent=r.local||!tot?'—':(100*r.lost/tot).toFixed(1);
+    t.loss.v.textContent=r.local||s.loss_pct==null?'—':s.loss_pct.toFixed(1);
     t.age.v.textContent=age.toFixed(1);
     t.cal.v.textContent=HUB_CAL[r.cal]||String(r.cal);t.batt.v.textContent=r.batt>=0?String(r.batt):'—';
     u.stn.appendChild(el('div',{class:'lbl'},hubLabel(r)+' · '+r.id+(r.gps?' · GPS':'')+(r.slot?' · slotted':''),' ',tag));
@@ -784,7 +822,7 @@ function hubRender(d){
 }
 function hubCsv(d){
   const h=hubState(d);
-  const head='time_utc,station,board_id,seq,live,speed_ms,dir_from_deg,calypso,calypso_batt_pct,rssi_dbm,snr_db,lost,rx,gps_fix,slotted,local';
+  const head='time_utc,station,board_id,seq,live,speed_ms,dir_from_deg,calypso,calypso_batt_pct,rssi_dbm,snr_db,lost,rx,gps_fix,slotted,local,hub_ms,arrival_utc,late_s,record_v';
   const a=el('a',{href:URL.createObjectURL(new Blob([head+'\n'+h.rows.map(x=>x.join(',')).join('\n')+'\n'],{type:'text/csv'})),
     download:'sen-hub-'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv'});
   document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
