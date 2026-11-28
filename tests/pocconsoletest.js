@@ -1,0 +1,210 @@
+// SEN POC Console V1.0.0 (LAB-06 POC debug console). Real-DOM (jsdom) test with a simulated Hub on USB (Web Serial)
+// and simulated Remotes on Bluetooth (debug service), fed with lines generated from firmware S5-0.6.0's own
+// dbgf()/snprintf format strings (fixtures/poc-s5-lines.json, generator: SEN-Wind-POC test/console/gen.py).
+// Checks: line reassembly across arbitrary chunk boundaries (USB reads and 20-byte notifications), board cards from
+// direct status and from the Hub's station table, battery / LOW / charging / charge-settings flags, S4 (packet v2)
+// stations, Calypso and LoRa state, last boot reason and last error, slot timing (drift in ppm, phase gap), log
+// filters, stale boards, disconnect / reconnect, CSV and log export, hostile text, zero writes, no HTML sinks.
+// Usage: node pocconsoletest.js <POC_Console.html>   (needs jsdom)
+const {JSDOM}=require('jsdom'),fs=require('fs'),path=require('path');
+const FILE=process.argv[2]||'../POC_Console.html';
+const FX=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures','poc-s5-lines.json'),'utf8'));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let pass=0,fail=0;
+const chk=(n,ok,extra)=>{console.log((ok?'  PASS  ':'  FAIL  ')+n+(extra?'   '+extra:''));ok?pass++:fail++;};
+const DBG_SVC='5e4e0200-0000-4000-8000-5e4e5e4e0000',DBG_LOG='5e4e0201-0000-4000-8000-5e4e5e4e0000',HUB_SVC='5e4e0100-0000-4000-8000-5e4e5e4e0000';
+const enc=new TextEncoder();
+
+// ---- simulated USB port (Web Serial) ----
+function mkPort(){
+  const q=[];let wake=null,ended=false;
+  const port={opened:null,closed:false,writes:0,
+    async open(o){this.opened=o;},async close(){this.closed=true;},
+    readable:{getReader(){return{
+      read(){return new Promise(res=>{const go=()=>{if(q.length)res({value:q.shift(),done:false});else if(ended)res({value:undefined,done:true});else wake=go;};go();});},
+      async cancel(){ended=true;if(wake){const f=wake;wake=null;f();}},releaseLock(){}};}},
+    get writable(){port.writes++;return null;},
+    push(bytes){q.push(bytes);if(wake){const f=wake;wake=null;f();}},
+    end(){ended=true;if(wake){const f=wake;wake=null;f();}}};   // like a real unplug: the stream ends
+  return port;
+}
+// split text into random-sized chunks (cuts inside lines and inside JSON)
+function chunks(text,max){const b=enc.encode(text),out=[];let i=0,s=7;while(i<b.length){s=(s*1103515245+12345)%2147483648;const n=1+s%max;out.push(b.slice(i,i+n));i+=n;}return out;}
+
+// ---- simulated Remote / Hub on Bluetooth ----
+function mkBt(name,hasDbg=true){
+  const dev={name,ls:{},writes:0,addEventListener(t,f){(this.ls[t]=this.ls[t]||[]).push(f)},fire(t){(this.ls[t]||[]).forEach(f=>f({}))}};
+  const chr={uuid:DBG_LOG,ls:[],notifying:0,addEventListener(t,f){this.ls.push(f)},async startNotifications(){this.notifying++;},
+    async writeValue(){dev.writes++},async writeValueWithResponse(){dev.writes++},async writeValueWithoutResponse(){dev.writes++}};
+  const svc={uuid:DBG_SVC,async getCharacteristic(u){if(u!==DBG_LOG)throw new Error('no chr');return chr;}};
+  dev.gatt={connected:false,async connect(){this.connected=true;return{getPrimaryService:async u=>{if(u!==DBG_SVC||!hasDbg)throw new Error('No Services matching UUID '+u+' found in Device.');return svc;}}},
+    disconnect(){this.connected=false;dev.fire('gattserverdisconnected');}};
+  dev.send=text=>{for(const c of chunks(text,20)){const v=new DataView(c.buffer,c.byteOffset,c.byteLength);chr.ls.forEach(f=>f({target:{value:v}}));}};
+  dev.chr=chr;
+  return dev;
+}
+
+function mkDom(withApis){
+  const ports=[],bts=[],opts=[];
+  const dom=new JSDOM(fs.readFileSync(FILE,'utf8'),{runScripts:'dangerously',pretendToBeVisual:true,url:'https://sprukk.github.io/SEN-Testing/POC_Console.html',beforeParse(w){
+    if(withApis){
+      w.navigator.serial={requestPort:async()=>ports.shift()};
+      w.navigator.bluetooth={requestDevice:async o=>{opts.push(o);const d=bts.shift();if(!d)throw new Error('cancelled');return d;}};
+    }
+    w.downloads=[];w.URL.createObjectURL=b=>{w.downloads.push(b);return 'blob:x';};w.URL.revokeObjectURL=()=>{};
+    w.HTMLAnchorElement.prototype.click=function(){w.lastDownload=this.download;};
+    w.errs=[];w.addEventListener('error',e=>w.errs.push(e.message));}});
+  return {dom,w:dom.window,d:dom.window.document,ports,bts,opts};
+}
+
+(async()=>{
+console.log('=== SEN POC CONSOLE TEST: '+FILE+' ===');
+const src=fs.readFileSync(FILE,'utf8');
+const {w,d,ports,bts,opts}=mkDom(true);
+const $=id=>d.getElementById(id),click=e=>e.dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
+const cards=()=>[...d.querySelectorAll('#boards .card')];
+const card=id=>cards().find(c=>c.querySelector('.name').textContent.endsWith('· '+id));
+const val=(c,k)=>{if(!c)return null;const ks=[...c.querySelectorAll('.kv .k')];const i=ks.findIndex(x=>x.textContent===k);return i<0?null:ks[i].nextElementSibling;};
+await sleep(100);
+chk('version shown in title and header',d.title.includes('V1.0.0')&&$('ver').textContent==='V1.0.0');
+chk('USB and Bluetooth buttons enabled when the browser has both',!$('btnUsb').disabled&&!$('btnBt').disabled&&$('caps').textContent==='');
+
+// ---- Hub on USB ----
+const hub=mkPort();ports.push(hub);click($('btnUsb'));await sleep(50);
+chk('USB opened at 115200',hub.opened&&hub.opened.baudRate===115200);
+const hubText=FX.boot.replace('"200A"','"F009"').replace('"remote"','"hub"')+'\n'+'garbage ROM line ets_main.c\r\n'+FX.hubStatus+'\n';
+for(const c of chunks(hubText,13))hub.push(c);
+await sleep(50);w.__poc.render();
+const hc=card('F009');
+chk('Hub card from its own status line (chunks cut anywhere)',!!hc&&hc.querySelector('.name').textContent==='HUB · F009');
+chk('Hub battery: 4.05 V · 92 % · charging · USB',val(hc,'Battery')&&val(hc,'Battery').textContent==='4.05 V · 92 % · charging · USB');
+chk('Hub USB link badge',[...hc.querySelectorAll('.b')].some(b=>/^USB /.test(b.textContent)&&b.classList.contains('on')));
+const s1=card('200A'),s2=card('68FE');
+chk('both Remotes appear from the Hub station table',!!s1&&!!s2&&s1.querySelector('.name').textContent==='S1 · 200A'&&s2.querySelector('.name').textContent==='S2 · 68FE');
+chk('S1 via Hub: battery 3.92 V, LoRa badge',val(s1,'Battery').textContent==='3.92 V'&&[...s1.querySelectorAll('.b')].some(b=>/^LoRa /.test(b.textContent)));
+chk('S2 via Hub: 3.44 V flagged low (red)',val(s2,'Battery').textContent==='3.44 V'&&val(s2,'Battery').classList.contains('bad'));
+chk('S1 at Hub: RSSI, SNR, loss 0.7 %',val(s1,'At Hub').textContent.startsWith('-24 dBm · SNR 12.3 · loss 0.7 %'));
+chk('S1 via Hub: GPS fix, 9 sats, slotted',val(s1,'GPS').textContent==='fix · 9 sats · slotted');
+chk('S1 wind via Hub: 1.10 m/s from 136°',s1.querySelector('.wind').textContent==='1.10 m/s from 136°');
+chk('S2 wind below 0.2 m/s shown as calm',s2.querySelector('.wind').textContent==='0.10 m/s · calm');
+chk('non-JSON line kept in the log as raw',w.__poc.S.logs.some(l=>l.text==='garbage ROM line ets_main.c'&&l.lvl==='raw'));
+
+// ---- S4 board (packet v2) seen through the Hub ----
+hub.push(enc.encode(FX.hubStatusV2+'\n'));await sleep(30);w.__poc.render();
+chk('S4 station (packet v2): battery n/a, no satellite count',val(card('200A'),'Battery').textContent==='n/a (S4 firmware)'&&val(card('200A'),'GPS').textContent==='no fix · free-run');
+hub.push(enc.encode(FX.hubStatus+'\n'));await sleep(30);
+
+// ---- Remote S1 on Bluetooth ----
+const r1=mkBt('SEN-POC-200A');bts.push(r1);click($('btnBt'));await sleep(50);
+chk('chooser: SEN- name prefix, debug + hub services',opts[0]&&opts[0].filters[0].namePrefix==='SEN-'&&opts[0].optionalServices.includes(DBG_SVC)&&opts[0].optionalServices.includes(HUB_SVC));
+chk('log notifications started',r1.chr.notifying===1);
+r1.send(FX.boot+'\n'+FX.wu+'\n'+FX.tx+'\n'+FX.remoteStatus+'\n');await sleep(30);w.__poc.render();
+const c1=card('200A');
+chk('S1 card shows BT and LoRa links',[...c1.querySelectorAll('.b')].some(b=>/^BT /.test(b.textContent))&&[...c1.querySelectorAll('.b')].some(b=>/^LoRa /.test(b.textContent)));
+chk('S1 direct: battery 3.92 V · 71 %',val(c1,'Battery').textContent==='3.92 V · 71 %');
+chk('S1 direct: Calypso B1F9A6 streaming',val(c1,'Calypso').textContent==='B1F9A6 · streaming · 100 % · -58 dBm'&&val(c1,'Calypso').classList.contains('ok'));
+chk('S1 direct: LoRa TX 404 sent, 2 failed, slotted',val(c1,'LoRa TX').textContent==='404 sent · 2 failed · duty 5.2 % · slotted');
+chk('S1 direct wind from its own Calypso frame',c1.querySelector('.wind').textContent==='1.30 m/s from 136°');
+chk('S1 still shows the Hub view (At Hub)',!!val(c1,'At Hub'));
+chk('last boot: power-on (not an error)',val(c1,'Last boot').textContent.includes('power-on')&&!val(c1,'Last boot').classList.contains('bad'));
+
+// ---- Remote S2 on Bluetooth: low, locked, brown-out ----
+const r2=mkBt('SEN-POC-68FE');bts.push(r2);click($('btnBt'));await sleep(50);
+r2.send(FX.bootBrownout+'\n'+FX.calLocked+'\n'+'{"ev":"cal_err","msg":"no known :DU unlocks WDOT-E2896A"}\n'+FX.remoteLow+'\n');await sleep(30);w.__poc.render();
+const c2=card('68FE');
+chk('S2: LOW battery and charge settings NOT applied flagged',val(c2,'Battery').textContent==='3.44 V · 8 % · LOW · charge settings NOT applied'&&val(c2,'Battery').classList.contains('bad'));
+chk('S2: Calypso LOCKED shown red, :NA count',val(c2,'Calypso').classList.contains('bad')&&val(c2,'').textContent.includes(':NA 6'));
+chk('S2: brown-out reset flagged',val(c2,'Last boot').textContent.includes('BROWNOUT')&&val(c2,'Last boot').classList.contains('bad'));
+chk('S2: last error message shown',val(c2,'Last error')&&val(c2,'Last error').textContent.endsWith('no known :DU unlocks WDOT-E2896A'));
+chk('S2: GPS without fix warned',val(c2,'GPS').textContent==='no fix · 3 sats · PPS —'&&val(c2,'GPS').classList.contains('warn'));
+chk('board order: Hub, S1, S2',cards().map(c=>c.querySelector('.name').textContent).join('|')==='HUB · F009|S1 · 200A|S2 · 68FE');
+chk('source chips name their boards',$('sources').textContent.includes('USB1 → F009')&&$('sources').textContent.includes('BT SEN-POC-200A → 200A'));
+
+// ---- slot timing: S1 drifts −60 ppm, S2 exact ----
+for(const c of chunks(FX.windSeries.join('\n')+'\n',64))hub.push(c);await sleep(80);w.__poc.render();
+const rows=[...d.querySelectorAll('#timing tr')].map(r=>[...r.children].map(td=>td.textContent));
+const r1row=rows.find(r=>r[0].startsWith('S1')),r2row=rows.find(r=>r[0].startsWith('S2'));
+chk('timing rows for S1 and S2',!!r1row&&!!r2row&&r1row[1]==='120'&&r1row[2]==='120 / 120');
+chk('S1 rate −59 ppm vs Hub clock (7 ms over 119 s)',/^-59 ppm/.test(r1row[5]),r1row[5]);
+chk('S2 rate 0 ppm',/^\+0 ppm|^-0 ppm/.test(r2row[5]),r2row[5]);
+chk('S1 interval 999.94 ms',r1row[4]==='999.94 ms',r1row[4]);
+const ph1=(1651966+119*1000-Math.round(119*0.06))%1000,ph2=(1652124+119*1000)%1000;
+chk('arrival phase = hub ms mod 1000',r1row[3]===String(ph1)&&r2row[3]===String(ph2));
+const gap=((ph2-ph1)%1000+1000)%1000;
+chk('gap S1→S2 '+gap+' ms vs nominal 150 (across the Hub second wrap)',gap===165&&r1row[7]===gap+' ms (nominal 150)',r1row[7]);
+chk('S1 jitter small despite the wrap (966 → 959)',/^±[0-2]\./.test(r1row[6]),r1row[6]);
+const ts=w.__poc.timingStats([{seq:1,hubMs:1100,slot:true},{seq:3,hubMs:3100,slot:true},{seq:4,hubMs:4400,slot:false},{seq:5,hubMs:5100,slot:true}]);
+chk('timing ignores free-run packets and spans seq gaps',ts.pairs===1&&ts.interval===1000&&ts.slotted===3);
+const wrap=w.__poc.timingStats([{seq:65535,hubMs:1000,slot:true},{seq:0,hubMs:2000,slot:true}]);
+chk('seq wrap 65535 → 0 counted as one second',wrap.pairs===1&&wrap.ppm===0);
+
+// ---- log filters ----
+const logTxt=()=>$('log').textContent;
+w.__poc.renderLog(true);
+chk('status lines hidden by default',!logTxt().includes('"ev":"status"'));
+chk('readable summaries (Calypso, boot, wind)',logTxt().includes('Calypso WDOT-E2896A → LOCKED')&&logTxt().includes('reset: BROWNOUT')&&logTxt().includes('S1 200A seq 322'));
+$('fErr').checked=true;$('fErr').dispatchEvent(new w.Event('input'));
+const errRows=[...d.querySelectorAll('#log .ln')];
+chk('errors only: every row is an error or warning',errRows.length>0&&errRows.every(r=>r.classList.contains('err')||r.classList.contains('wrn')));
+$('fErr').checked=false;$('fBoard').value='68FE';$('fBoard').dispatchEvent(new w.Event('input'));
+chk('board filter: only 68FE lines',[...d.querySelectorAll('#log .ln .s')].every(s=>s.textContent.trim()==='68FE'));
+$('fBoard').value='';$('fNoisy').checked=false;$('fNoisy').dispatchEvent(new w.Event('input'));
+chk('noisy lines (wind/tx/wu) can be hidden',!logTxt().includes('seq 322 ·'));
+$('fNoisy').checked=true;$('fStatus').checked=true;$('fRaw').checked=true;$('fStatus').dispatchEvent(new w.Event('input'));
+chk('status lines + raw JSON on request',logTxt().includes('"ev":"status"'));
+$('fRaw').checked=false;$('fStatus').checked=false;$('fText').value='brownout';$('fText').dispatchEvent(new w.Event('input'));
+chk('text search',d.querySelectorAll('#log .ln').length===1);
+$('fText').value='';$('fText').dispatchEvent(new w.Event('input'));
+
+// ---- hostile text ----
+hub.push(enc.encode('{"ev":"cal_err","msg":"<img src=x onerror=alert(1)>"}\n<script>x</script>\n'));await sleep(30);w.__poc.render();w.__poc.renderLog(true);
+chk('hostile text shown as text only',!d.querySelector('#log img')&&!d.querySelector('#log script')&&!d.querySelector('#boards img')&&logTxt().includes('<img src=x'));
+chk('JSON with a non-hex id never becomes a board',(()=>{const s=w.__poc.addSource('usb','T');w.__poc.handleLine(s,'{"ev":"status","id":"<b>","role":"hub"}');w.__poc.render();return !card('<b>')&&s.boardId===null;})());
+const big='x'.repeat(9000);hub.push(enc.encode(big));await sleep(30);
+chk('runaway line without newline flushed as raw',w.__poc.S.logs.some(l=>l.text.length>=8000&&l.lvl==='raw'));
+
+// ---- export ----
+click($('btnSaveCsv'));await sleep(20);
+const csv=await w.downloads[w.downloads.length-1].text();
+const lines=csv.trim().split('\n');
+chk('CSV header',lines[0]==='pc_time_utc,station,board_id,seq,hub_ms,live,speed_ms,dir_from_deg,calypso,calypso_batt_pct,rssi_dbm,snr_db,gps_fix,slotted,lost,packet_v,board_batt_mv,gps_sats,usb,charging');
+chk('CSV: one row per wind packet (240)',lines.length===241,String(lines.length-1));
+chk('CSV row content',lines[1].split(',').slice(1).join(',')==='1,200A,322,1651966,1,1.1,136,streaming,100,-24,12,1,1,145,3,3920,9,0,0');
+chk('CSV file name',/^sen-poc-wind-.*\.csv$/.test(w.lastDownload));
+click($('btnSaveLog'));await sleep(20);
+const log=await w.downloads[w.downloads.length-1].text();
+chk('log export: header, sources, every line with source and board',log.startsWith('SEN POC Console V1.0.0')&&log.includes('USB1=F009')&&log.includes('\tBT SEN-POC-68FE\t68FE\t{"ev":"boot"'));
+
+// ---- stale + disconnect / reconnect ----
+const realNow=w.Date.now;w.Date.now=()=>realNow()+12000;w.__poc.render();
+chk('boards with no data for >5 s are dimmed',cards().every(c=>c.classList.contains('stale')));
+w.Date.now=realNow;
+r1.gatt.disconnect();await sleep(20);w.__poc.render();
+const chip=[...d.querySelectorAll('#sources .chip')].find(c=>c.textContent.includes('SEN-POC-200A'));
+chk('BT disconnect shown, reconnect offered',chip.classList.contains('off')&&chip.querySelector('button').textContent==='↻');
+click(chip.querySelector('button'));await sleep(30);w.__poc.render();
+chk('reconnect restarts the log stream',r1.chr.notifying===2&&![...d.querySelectorAll('#sources .chip')].find(c=>c.textContent.includes('SEN-POC-200A')).classList.contains('off'));
+hub.end();await sleep(30);w.__poc.render();
+chk('USB unplug shown as disconnected',[...d.querySelectorAll('#sources .chip')].find(c=>c.textContent.includes('USB1')).classList.contains('off')&&hub.closed);
+
+// ---- S4 board over Bluetooth (no debug service) ----
+const old=mkBt('SEN-POC-AAAA',false);bts.push(old);click($('btnBt'));await sleep(40);
+chk('board without debug service: tells you to flash S5',w.__poc.S.logs.some(l=>l.lvl==='err'&&/flash S5-0\.6\.0/.test(l.text)));
+
+// ---- clear ----
+click($('btnClear'));await sleep(10);
+chk('clear empties boards, log and timing',w.__poc.S.logs.length===0&&!cards().length&&!d.querySelector('#timing tr'));
+
+// ---- safety ----
+chk('zero writes to any board (USB writable never touched, no BT writes)',hub.writes===0&&r1.writes===0&&r2.writes===0);
+const code=src.slice(src.indexOf('<script>'));
+chk('no HTML sinks (innerHTML / outerHTML / insertAdjacentHTML / document.write / eval)',!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function/.test(code));
+chk('no page errors',w.errs.length===0,w.errs.join(' | '));
+
+// ---- browser without the APIs ----
+const b2=mkDom(false);await sleep(50);
+chk('no Web Serial / Bluetooth: buttons off, reason shown',b2.d.getElementById('btnUsb').disabled&&b2.d.getElementById('btnBt').disabled&&/Chrome or Edge/.test(b2.d.getElementById('caps').textContent));
+
+console.log('\nPASS '+pass+' / FAIL '+fail);
+process.exit(fail?1:0);
+})().catch(e=>{console.error(e);process.exit(1);});

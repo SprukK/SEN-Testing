@@ -2,6 +2,26 @@
 
 `index.html` is always the current probe; each version is kept alongside it for rollback.
 
+## POC Console V1.0.0 — 2026-11-28 (new page; the Probe is unchanged at V1.9.0)
+- **New page `POC_Console.html`** (+ `POC_Console-V1.0.0.html` for rollback) for debugging the LoRa wind POC (LAB-06) from the Mac. Chrome or Edge, from GitHub Pages or localhost. `index.html`, `sw.js` and the manifest are unchanged.
+- **Connections.**
+  - USB through Web Serial (115200). The Hub alone gives every station.
+  - Bluetooth through the new debug service on every board (`5e4e0200…`, notify `5e4e0201…`). Several boards can be connected at once. A board on firmware older than S5 is reported as such.
+- **Board cards.**
+  - Each card shows battery (V, %, charging, USB, LOW, charge settings applied), GPS fix / satellites / PPS, Calypso state, battery, RSSI, frames, `:NA` count, Calypso firmware, LoRa TX (sent / failed / duty / slotted) or RX, and what the Hub hears (RSSI, SNR, loss, age).
+  - It also shows the last boot with its reset reason (brown-out and watchdog in red) and the last error.
+  - A Remote seen only through the Hub still shows battery, satellites, Calypso state and wind. S4 boards show "n/a".
+- **Slot timing at the Hub.** Shows per station:
+  - arrival phase within the Hub's second,
+  - interval and rate in ppm against the Hub clock, from consecutive slotted packets,
+  - jitter,
+  - the gap to the next station's slot.
+
+  It was added for the S1 drift seen on 2026-11-27 (about 60 ppm, 5 ms in 82 s).
+- **Log.** Readable one-line summaries, or raw JSON on request. Filters: per board, errors and warnings only, status lines, wind / tx / Calypso frames, and search. Pause.
+- **Export.** Full log as text, with source and board on every line. Wind CSV with the Hub's ms, packet version, board battery, satellites, USB and charging.
+- **Tests:** new `pocconsoletest.js`, PASS 65 / FAIL 0. Its fixtures are generated from the firmware's own format strings. All other suites unchanged: probetest ALL PASS, capturetest 20/20, unlocktest ALL PASS, lanetest 23/23, rftest 21/21, foldtest 25/25, matchtest 11/11, profiletest 30/30, hubtest 54/54, maindatatest 13/13, benchmodtest 43/44 (known Module_Bench drift). Real Chrome at 412 / 780 / 1280 px: no sideways scroll, no errors.
+
 ## V1.9.0 — 2026-11-27
 - **Real time for every hub reading (record v2, hub firmware S4-0.5.0+).**
   - **Problem.** Found in the owner's first phone test of V1.8.0. While the Probe was in the background, Android kept the Bluetooth link up but held the notifications. When the owner came back, 852 records (8 minutes of both stations) arrived within 0.75 s and were all stamped with that moment. In real use that would show 8-minute-old wind as LIVE, put it into the "last 10 s" mean, and give the CSV wrong times.
