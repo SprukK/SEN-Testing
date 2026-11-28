@@ -1,6 +1,6 @@
-// SEN POC Console V1.0.1 (LAB-06 POC debug console). Real-DOM (jsdom) test with a simulated Hub on USB (Web Serial)
+// SEN POC Console V1.1.0 (LAB-06 POC debug console). Real-DOM (jsdom) test with a simulated Hub on USB (Web Serial)
 // and simulated Remotes on Bluetooth (debug service), fed with lines generated from firmware S5-0.6.0's own
-// dbgf()/snprintf format strings (fixtures/poc-s5-lines.json, generator: SEN-Wind-POC test/console/gen.py).
+// dbgf()/snprintf format strings (fixtures/poc-lines.json, generator: SEN-Wind-POC test/console/gen.py).
 // Checks: line reassembly across arbitrary chunk boundaries (USB reads and 20-byte notifications), board cards from
 // direct status and from the Hub's station table, battery / LOW / charging / charge-settings flags, S4 (packet v2)
 // stations, Calypso and LoRa state, last boot reason and last error, slot timing (drift in ppm, phase gap), log
@@ -8,7 +8,7 @@
 // Usage: node pocconsoletest.js <POC_Console.html>   (needs jsdom)
 const {JSDOM}=require('jsdom'),fs=require('fs'),path=require('path');
 const FILE=process.argv[2]||'../POC_Console.html';
-const FX=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures','poc-s5-lines.json'),'utf8'));
+const FX=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures','poc-lines.json'),'utf8'));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let pass=0,fail=0;
 const chk=(n,ok,extra)=>{console.log((ok?'  PASS  ':'  FAIL  ')+n+(extra?'   '+extra:''));ok?pass++:fail++;};
@@ -66,7 +66,7 @@ const cards=()=>[...d.querySelectorAll('#boards .card')];
 const card=id=>cards().find(c=>c.querySelector('.name').textContent.endsWith('· '+id));
 const val=(c,k)=>{if(!c)return null;const ks=[...c.querySelectorAll('.kv .k')];const i=ks.findIndex(x=>x.textContent===k);return i<0?null:ks[i].nextElementSibling;};
 await sleep(100);
-chk('version shown in title and header',d.title.includes('V1.0.1')&&$('ver').textContent==='V1.0.1');
+chk('version shown in title and header',d.title.includes('V1.1.0')&&$('ver').textContent==='V1.1.0');
 chk('USB and Bluetooth buttons enabled when the browser has both',!$('btnUsb').disabled&&!$('btnBt').disabled&&$('caps').textContent==='');
 
 // ---- Hub on USB ----
@@ -167,13 +167,13 @@ chk('runaway line without newline flushed as raw',w.__poc.S.logs.some(l=>l.text.
 click($('btnSaveCsv'));await sleep(20);
 const csv=await w.downloads[w.downloads.length-1].text();
 const lines=csv.trim().split('\n');
-chk('CSV header',lines[0]==='pc_time_utc,station,board_id,seq,hub_ms,live,speed_ms,dir_from_deg,calypso,calypso_batt_pct,rssi_dbm,snr_db,gps_fix,slotted,lost,packet_v,board_batt_mv,gps_sats,usb,charging');
+chk('CSV header',lines[0]==='pc_time_utc,station,board_id,seq,hub_ms,live,speed_ms,dir_from_deg,calypso,calypso_batt_pct,rssi_dbm,snr_db,gps_fix,slotted,lost,packet_v,board_batt_mv,gps_sats,usb,charging,lat,lon');
 chk('CSV: one row per wind packet (240)',lines.length===241,String(lines.length-1));
-chk('CSV row content',lines[1].split(',').slice(1).join(',')==='1,200A,322,1651966,1,1.1,136,streaming,100,-24,12,1,1,145,3,3920,9,0,0');
+chk('CSV row content',lines[1].split(',').slice(1).join(',')==='1,200A,322,1651966,1,1.1,136,streaming,100,-24,12,1,1,145,3,3920,9,0,0,,');
 chk('CSV file name',/^sen-poc-wind-.*\.csv$/.test(w.lastDownload));
 click($('btnSaveLog'));await sleep(20);
 const log=await w.downloads[w.downloads.length-1].text();
-chk('log export: header, sources, every line with source and board',log.startsWith('SEN POC Console V1.0.1')&&log.includes('USB1=F009')&&log.includes('\tBT SEN-POC-68FE\t68FE\t{"ev":"boot"'));
+chk('log export: header, sources, every line with source and board',log.startsWith('SEN POC Console V1.1.0')&&log.includes('USB1=F009')&&log.includes('\tBT SEN-POC-68FE\t68FE\t{"ev":"boot"'));
 
 // ---- stale + disconnect / reconnect ----
 const realNow=w.Date.now;w.Date.now=()=>realNow()+12000;w.__poc.render();
@@ -198,9 +198,44 @@ chk('board without debug service: tells you to flash S5',w.__poc.S.logs.some(l=>
  chk('real Hub line: Remotes filled from its station table',rr&&!!val(rr,'At Hub')&&val(rr,'At Hub').textContent.startsWith('-12 dBm'));
  chk('real Remote line: LoRa TX shown, USB no cell',rr&&!!val(rr,'LoRa TX')&&val(rr,'Battery').textContent==='USB, no cell');}
 
+// ---- positions (S6): geometry vs GeographicLib WGS84 geodesic (values in the fixture), table, plot, map ----
+{const G=FX.geo,P=w.__poc,h={lat:G.hub[0],lon:G.hub[1]},a={lat:G.s1[0],lon:G.s1[1]},b2={lat:G.s2[0],lon:G.s2[1]};
+ const r1=P.distBear(h,a),r2=P.distBear(h,b2),r12=P.distBear(a,b2);
+ chk('distance Hub→S1 matches the WGS84 geodesic within 1 cm',Math.abs(r1.d-G.d_hub_s1)<0.01,r1.d.toFixed(4)+' vs '+G.d_hub_s1.toFixed(4));
+ chk('distance Hub→S2 within 1 cm (100 m)',Math.abs(r2.d-G.d_hub_s2)<0.01,r2.d.toFixed(4)+' vs '+G.d_hub_s2.toFixed(4));
+ chk('distance S1→S2 within 1 cm',Math.abs(r12.d-G.d_s1_s2)<0.01);
+ chk('bearing Hub→S1 within 0.01°',Math.abs(r1.brg-G.az_hub_s1)<0.01,r1.brg.toFixed(4)+' vs '+G.az_hub_s1.toFixed(4));
+ chk('positions validated (0,0 / out of range / NaN / text rejected)',P.validPos(46,14)&&!P.validPos(0,0)&&!P.validPos(91,14)&&!P.validPos(NaN,1)&&!P.validPos('46',14));
+ const sp=P.addSource('usb');P.handleLine(sp,FX.hubStatusPos);const sr=P.addSource('usb');P.handleLine(sr,FX.remoteStatusPos);P.render();
+ const prow=[...d.querySelectorAll('#posTable tr')].map(r=>[...r.children].map(td=>td.textContent));
+ chk('positions table: Hub first, then S1, S2',prow.length===3&&prow[0][0]==='Hub · F009'&&prow[1][0]==='S1 · 200A'&&prow[2][0]==='S2 · 68FE',JSON.stringify(prow.map(r=>r[0])));
+ chk('S1 50.0 m @ 030° from Hub, S2 100.0 m @ 030°',prow[1][2]==='50.0 m @ 030°'&&prow[2][2]==='100.0 m @ 030°',prow[1][2]+' | '+prow[2][2]);
+ chk('accuracy: direct GPS shows HDOP and averaged fixes; via Hub labelled',prow[1][3].startsWith('HDOP 1.1 · avg 180 fixes')&&prow[2][3]==='via Hub · 7 sats'&&prow[0][3].startsWith('HDOP 0.9 · avg 240'));
+ chk('station-to-station distance listed',$('posPairs').textContent==='S1 → S2: 50.0 m @ 030°',$('posPairs').textContent);
+ const circ=d.querySelectorAll('#posPlot circle'),labs=[...d.querySelectorAll('#posPlot text')].map(x=>x.textContent);
+ chk('offline plot: 3 pins, labels and Hub distances',circ.length===3&&labs.includes('Hub')&&labs.includes('S1')&&labs.includes('S2')&&labs.includes('50.0 m')&&labs.includes('100.0 m'));
+ const cx=[...circ].map(c=>+c.getAttribute('cx')),cy=[...circ].map(c=>+c.getAttribute('cy'));
+ chk('plot is north-up: stations at 030° are up and to the right of the Hub',cx[1]>cx[0]&&cy[1]<cy[0]&&cx[2]>cx[1]&&cy[2]<cy[1]);
+ chk('card shows the position from the Hub',val(card('68FE'),'Position')&&val(card('68FE'),'Position').textContent==='100.0 m @ 030° from Hub');
+ P.handleLine(sp,FX.windPos);P.render();P.renderLog(true);
+ chk('wind line with a position: summary shows it',$('log').textContent.includes('pos 46.057910, 14.502380'));
+ // map: offline first (script error), then with a stand-in Leaflet
+ const realAppend=d.head.append.bind(d.head);d.head.append=(...n)=>{n.forEach(x=>{if(x.tagName==='SCRIPT')setTimeout(()=>x.onerror&&x.onerror(),0);});};
+ await P.showMap();
+ chk('map offline: falls back with a message, plot stays',/Map not available/.test($('posNote').textContent)&&d.querySelectorAll('#posPlot circle').length===3);
+ chk('map library pinned by Subresource Integrity',/integrity = LEAFLET\.jsSri/.test(src)&&/sha256-20nQCchB9co0qIjJZRGuk2\/Z9VM\+kNiyxNV1lvTlZBo=/.test(src));
+ d.head.append=realAppend;
+ const marks=[];let fitted=null;
+ w.L={map:()=>({setView(){return this},fitBounds(b){fitted=b;return this},invalidateSize(){}}),tileLayer:()=>({addTo(){return this}}),
+   circleMarker:(ll,o)=>{const m={ll,o,tip:null,bindTooltip(t){this.tip=t;return this},addTo(){marks.push(this);return this},setLatLng(x){this.ll=x}};return m;}};
+ await P.showMap();
+ chk('map: one marker per positioned board, labels as text elements',marks.length===3&&marks.every(m=>m.tip&&m.tip.nodeType===1)&&marks.map(m=>m.tip.textContent).join('|')==='Hub · F009|S1 · 200A|S2 · 68FE');
+ chk('map fitted to all boards once',Array.isArray(fitted)&&fitted.length===3);
+ delete w.L;}
+
 // ---- clear ----
 click($('btnClear'));await sleep(10);
-chk('clear empties boards, log and timing',w.__poc.S.logs.length===0&&!cards().length&&!d.querySelector('#timing tr'));
+chk('clear empties boards, log, timing and positions',w.__poc.S.logs.length===0&&!cards().length&&!d.querySelector('#timing tr')&&!d.querySelector('#posTable tr')&&!d.querySelector('#posPlot circle'));
 
 // ---- safety ----
 chk('zero writes to any board (USB writable never touched, no BT writes)',hub.writes===0&&r1.writes===0&&r2.writes===0);

@@ -2,6 +2,16 @@
 
 `index.html` is always the current probe; each version is kept alongside it for rollback.
 
+## POC Console V1.1.0 — 2026-11-28 (Probe unchanged at V1.9.0)
+- **GPS positions (needs firmware S6-0.7.0).** Each board averages its own GPS fix while it stands still. Remotes send their position to the Hub in every 10th LoRa packet. The console now shows:
+  - **Table:** for each board, the position, distance and bearing (true) from the Hub, accuracy (HDOP and averaged fixes, or "via Hub") and age. Below it, the distance between stations.
+  - **North-up plot:** metres from the Hub, with grid and labels. It needs no internet.
+  - **OpenStreetMap view on request ("Show map"):** Leaflet 1.9.4 from unpkg, pinned by Subresource Integrity, loaded only when asked. Offline, it falls back to the plot with a message.
+  - **Board cards:** a "Position" row.
+  - **Log and wind CSV:** the position appears in the log and in new `lat, lon` CSV columns.
+- **Geometry:** east/north offsets use the WGS84 meridian and prime-vertical radii. Checked against GeographicLib's geodesic: 0.00 cm at 50 m, 300 m and 1 km, 0.02 cm at 5 km; bearing within 0.002° up to 1 km.
+- **Tests:** `pocconsoletest.js` 68 → 85. The fixtures (renamed `fixtures/poc-lines.json`) now include the S6 lines generated from the firmware's own format strings, and reference distances from GeographicLib. Other suites unchanged (benchmodtest 43/44 known). Real Chrome at 412 / 780 / 1280 px with the map open: no sideways scroll, three markers.
+
 ## POC Console V1.0.1 — 2026-11-28 (Probe unchanged at V1.9.0)
 - **Fix: roles from the real firmware.** Firmware S5-0.6.0 sends `"role":"Hub"` / `"Remote"`; V1.0.0 expected lower case. Found in the owner's first USB session (all three boards on USB), where it caused three problems:
   - the Hub's card was titled "S1" instead of HUB,
