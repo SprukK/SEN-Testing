@@ -2,6 +2,15 @@
 
 `index.html` is always the current probe; each version is kept alongside it for rollback.
 
+## POC Console V1.0.1 — 2026-11-28 (Probe unchanged at V1.9.0)
+- **Fix: roles from the real firmware.** Firmware S5-0.6.0 sends `"role":"Hub"` / `"Remote"`; V1.0.0 expected lower case. Found in the owner's first USB session (all three boards on USB), where it caused three problems:
+  - the Hub's card was titled "S1" instead of HUB,
+  - the Remotes were not filled in from the Hub's station table,
+  - the Remotes showed "LoRa RX" instead of their TX counters.
+
+  Roles are now matched case-insensitively.
+- **Tests:** `pocconsoletest.js` 65 → 68. The fixtures now use the firmware's real role names, and three checks replay real status lines from the owner's log. V1.0.0 fails them.
+
 ## POC Console V1.0.0 — 2026-11-28 (new page; the Probe is unchanged at V1.9.0)
 - **New page `POC_Console.html`** (+ `POC_Console-V1.0.0.html` for rollback) for debugging the LoRa wind POC (LAB-06) from the Mac. Chrome or Edge, from GitHub Pages or localhost. `index.html`, `sw.js` and the manifest are unchanged.
 - **Connections.**

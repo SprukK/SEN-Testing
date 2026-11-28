@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SEN POC Console V1.0.0</title>
+<title>SEN POC Console V1.0.1</title>
 <link rel="icon" href="data:,">
 <style>
   :root { --bg:#0f1214; --panel:#171b1e; --line:#262c31; --ink:#e6e9eb; --dim:#8a949c; --ok:#4cc38a; --warn:#e5b64a; --bad:#ef6b5e; --acc:#5aa9e6; }
@@ -54,7 +54,7 @@
 </head>
 <body>
 <header>
-  <h1>SEN POC Console <small id="ver">V1.0.0</small></h1>
+  <h1>SEN POC Console <small id="ver">V1.0.1</small></h1>
   <button class="pri" id="btnUsb">Connect USB…</button>
   <button class="pri" id="btnBt">Connect Bluetooth…</button>
   <button id="btnSaveLog">Save log</button>
@@ -89,7 +89,7 @@
 </main>
 <script>
 'use strict';
-const VERSION = 'V1.0.0';
+const VERSION = 'V1.0.1';
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
 const HUB_SVC = '5e4e0100-0000-4000-8000-5e4e5e4e0000';
@@ -135,6 +135,7 @@ function handleLine(src, text, t = now()) {
   if (!text.trim()) return;
   let obj = null, ev = null;
   if (text[0] === '{') { try { obj = JSON.parse(text); ev = typeof obj.ev === 'string' ? obj.ev : null; } catch (e) { obj = null; } }
+  if (obj && typeof obj.role === 'string') obj.role = obj.role.toLowerCase();   // firmware sends "Hub" / "Remote"
   if (obj && typeof obj.id === 'string' && /^[0-9A-F]{4}$/.test(obj.id) && (ev === 'status' || ev === 'boot')) src.boardId = obj.id;
   const id = src.boardId || '?';
   S.logs.push({ t, src: src.label, id, text, ev, obj, lvl: lineLevel(ev, obj || {}) });

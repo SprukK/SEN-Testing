@@ -1,4 +1,4 @@
-// SEN POC Console V1.0.0 (LAB-06 POC debug console). Real-DOM (jsdom) test with a simulated Hub on USB (Web Serial)
+// SEN POC Console V1.0.1 (LAB-06 POC debug console). Real-DOM (jsdom) test with a simulated Hub on USB (Web Serial)
 // and simulated Remotes on Bluetooth (debug service), fed with lines generated from firmware S5-0.6.0's own
 // dbgf()/snprintf format strings (fixtures/poc-s5-lines.json, generator: SEN-Wind-POC test/console/gen.py).
 // Checks: line reassembly across arbitrary chunk boundaries (USB reads and 20-byte notifications), board cards from
@@ -66,13 +66,13 @@ const cards=()=>[...d.querySelectorAll('#boards .card')];
 const card=id=>cards().find(c=>c.querySelector('.name').textContent.endsWith('· '+id));
 const val=(c,k)=>{if(!c)return null;const ks=[...c.querySelectorAll('.kv .k')];const i=ks.findIndex(x=>x.textContent===k);return i<0?null:ks[i].nextElementSibling;};
 await sleep(100);
-chk('version shown in title and header',d.title.includes('V1.0.0')&&$('ver').textContent==='V1.0.0');
+chk('version shown in title and header',d.title.includes('V1.0.1')&&$('ver').textContent==='V1.0.1');
 chk('USB and Bluetooth buttons enabled when the browser has both',!$('btnUsb').disabled&&!$('btnBt').disabled&&$('caps').textContent==='');
 
 // ---- Hub on USB ----
 const hub=mkPort();ports.push(hub);click($('btnUsb'));await sleep(50);
 chk('USB opened at 115200',hub.opened&&hub.opened.baudRate===115200);
-const hubText=FX.boot.replace('"200A"','"F009"').replace('"remote"','"hub"')+'\n'+'garbage ROM line ets_main.c\r\n'+FX.hubStatus+'\n';
+const hubText=FX.boot.replace('"200A"','"F009"').replace('"Remote"','"Hub"')+'\n'+'garbage ROM line ets_main.c\r\n'+FX.hubStatus+'\n';
 for(const c of chunks(hubText,13))hub.push(c);
 await sleep(50);w.__poc.render();
 const hc=card('F009');
@@ -173,7 +173,7 @@ chk('CSV row content',lines[1].split(',').slice(1).join(',')==='1,200A,322,16519
 chk('CSV file name',/^sen-poc-wind-.*\.csv$/.test(w.lastDownload));
 click($('btnSaveLog'));await sleep(20);
 const log=await w.downloads[w.downloads.length-1].text();
-chk('log export: header, sources, every line with source and board',log.startsWith('SEN POC Console V1.0.0')&&log.includes('USB1=F009')&&log.includes('\tBT SEN-POC-68FE\t68FE\t{"ev":"boot"'));
+chk('log export: header, sources, every line with source and board',log.startsWith('SEN POC Console V1.0.1')&&log.includes('USB1=F009')&&log.includes('\tBT SEN-POC-68FE\t68FE\t{"ev":"boot"'));
 
 // ---- stale + disconnect / reconnect ----
 const realNow=w.Date.now;w.Date.now=()=>realNow()+12000;w.__poc.render();
@@ -190,6 +190,13 @@ chk('USB unplug shown as disconnected',[...d.querySelectorAll('#sources .chip')]
 // ---- S4 board over Bluetooth (no debug service) ----
 const old=mkBt('SEN-POC-AAAA',false);bts.push(old);click($('btnBt'));await sleep(40);
 chk('board without debug service: tells you to flash S5',w.__poc.S.logs.some(l=>l.lvl==='err'&&/flash S5-0\.6\.0/.test(l.text)));
+
+// ---- real lines from the owner's first USB session (2026-11-28, firmware S5-0.6.0: role "Hub" / "Remote") ----
+{const s9=w.__poc.addSource('usb');w.__poc.handleLine(s9,FX.realHub);const s8=w.__poc.addSource('usb');w.__poc.handleLine(s8,FX.realRemote);w.__poc.render();
+ const rh=card('F009'),rr=card('200A');
+ chk('real Hub line: card named HUB (firmware sends "Hub")',rh&&rh.querySelector('.name').textContent==='HUB · F009'&&!!val(rh,'LoRa RX'));
+ chk('real Hub line: Remotes filled from its station table',rr&&!!val(rr,'At Hub')&&val(rr,'At Hub').textContent.startsWith('-12 dBm'));
+ chk('real Remote line: LoRa TX shown, USB no cell',rr&&!!val(rr,'LoRa TX')&&val(rr,'Battery').textContent==='USB, no cell');}
 
 // ---- clear ----
 click($('btnClear'));await sleep(10);
