@@ -2,6 +2,14 @@
 
 `index.html` is always the current probe; each version is kept alongside it for rollback.
 
+## POC Console V1.1.1 — 2026-11-28 (Probe unchanged at V1.9.0)
+For firmware S6-0.7.1. Older firmware still reads as before.
+- **Settling positions.** A board whose GPS position isn't settled yet (fewer than 30 averaged fixes, or HDOP above 2) shows "settling (n/30)" in the positions table. Remotes send their position to the Hub only once it has settled.
+- **PWR button.** The log shows "PWR held", "PWR released: power-off cancelled" and "POWER OFF (PWR button)" with the battery voltage; the power-off line is marked as a warning.
+- **Slot diagnostics.** TX lines show the ms from the Remote's PPS pulse to the send and how late it was against its slot. Hub wind lines show the ms from the Hub's PPS pulse to the end of the packet.
+- **Radio line** shows the TX power (22 dBm from S6-0.7.1).
+- Tests: `pocconsoletest.js` 92/92 (fixtures regenerated from the S6-0.7.1 format strings).
+
 ## POC Console V1.1.0 — 2026-11-28 (Probe unchanged at V1.9.0)
 - **GPS positions (needs firmware S6-0.7.0).** Each board averages its own GPS fix while it stands still. Remotes send their position to the Hub in every 10th LoRa packet. The console now shows:
   - **Table:** for each board, the position, distance and bearing (true) from the Hub, accuracy (HDOP and averaged fixes, or "via Hub") and age. Below it, the distance between stations.

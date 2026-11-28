@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SEN POC Console V1.1.0</title>
+<title>SEN POC Console V1.1.1</title>
 <link rel="icon" href="data:,">
 <style>
   :root { --bg:#0f1214; --panel:#171b1e; --line:#262c31; --ink:#e6e9eb; --dim:#8a949c; --ok:#4cc38a; --warn:#e5b64a; --bad:#ef6b5e; --acc:#5aa9e6; }
@@ -59,7 +59,7 @@
 </head>
 <body>
 <header>
-  <h1>SEN POC Console <small id="ver">V1.1.0</small></h1>
+  <h1>SEN POC Console <small id="ver">V1.1.1</small></h1>
   <button class="pri" id="btnUsb">Connect USB…</button>
   <button class="pri" id="btnBt">Connect Bluetooth…</button>
   <button id="btnSaveLog">Save log</button>
@@ -108,7 +108,7 @@
 </main>
 <script>
 'use strict';
-const VERSION = 'V1.1.0';
+const VERSION = 'V1.1.1';
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
 const HUB_SVC = '5e4e0100-0000-4000-8000-5e4e5e4e0000';
@@ -117,6 +117,7 @@ const CALM = 0.2, SLOT_W = 150;
 const RESET = ['unknown', 'power-on', 'external pin', 'software', 'PANIC', 'interrupt watchdog', 'task watchdog',
   'watchdog', 'deep sleep', 'BROWNOUT', 'SDIO', 'USB', 'JTAG', 'eFuse', 'power glitch', 'CPU lockup'];
 const NOISY = new Set(['wind', 'wu', 'tx']);
+const SETTLE_N = 30;   // firmware S6-0.7.1: a position counts once 30 fixes are averaged at HDOP <= 2
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -145,7 +146,7 @@ function lineLevel(ev, obj) {
   if (!ev) return 'raw';
   if (ev === 'cal_err' || (ev === 'boot' && [4, 5, 6, 7, 9, 14, 15].includes(obj.reset)) ||
       (ev === 'radio' && obj.status !== 0) || (ev === 'log' && obj.lvl === 'error')) return 'err';
-  if (ev === 'rx_foreign' || (ev === 'log' && obj.lvl === 'warn') || (ev === 'tx' && obj.ok === false)) return 'wrn';
+  if (ev === 'rx_foreign' || (ev === 'log' && obj.lvl === 'warn') || (ev === 'tx' && obj.ok === false) || ev === 'power_off') return 'wrn';
   return '';
 }
 
@@ -167,7 +168,7 @@ function handleLine(src, text, t = now()) {
     b.status = obj; b.statusAt = t; b.role = obj.role; b.station = obj.station; b.fw = obj.fw;
     b.links.set(src.kind, t);
     const gp = obj.gps || {};
-    if (validPos(gp.lat, gp.lon)) b.pos = { lat: gp.lat, lon: gp.lon, alt: gp.alt, hdop: gp.hdop, n: gp.n, sats: gp.sats, at: t, via: 'gps' };
+    if (validPos(gp.lat, gp.lon)) b.pos = { lat: gp.lat, lon: gp.lon, alt: gp.alt, hdop: gp.hdop, n: gp.n, sats: gp.sats, settling: gp.ok === false, at: t, via: 'gps' };
     if (obj.role === 'hub' && Array.isArray(obj.stations)) {
       for (const s of obj.stations) {
         if (!s || typeof s.id !== 'string') continue;
@@ -444,14 +445,16 @@ function summary(l) {
   const o = l.obj;
   if (!o || $('fRaw').checked) return l.text;
   switch (l.ev) {
-    case 'wind': return 'S' + o.st + ' ' + o.id + ' seq ' + o.seq + ' · ' + (o.live ? (o.spd < CALM ? 'calm' : o.spd.toFixed(2) + ' m/s ' + Math.round(o.dir) + '°') : 'no wind (' + o.cal + ')') + ' · ' + Math.round(o.rssi) + ' dBm SNR ' + o.snr + ' · ' + (o.slot ? 'slot' : 'free') + (o.bv ? ' · ' + (o.bv / 1000).toFixed(2) + ' V' : '') + ' · lost ' + o.lost + (validPos(o.lat, o.lon) ? ' · pos ' + o.lat.toFixed(6) + ', ' + o.lon.toFixed(6) : '');
-    case 'tx': return 'TX seq ' + o.seq + (o.ok ? ' ok' : ' FAILED') + ' · ' + o.airMs + ' ms · ' + (o.slot ? 'slot' : 'free') + (o.live ? '' : ' · no wind') + (o.len > 18 ? ' · + position' : '');
+    case 'wind': return 'S' + o.st + ' ' + o.id + ' seq ' + o.seq + ' · ' + (o.live ? (o.spd < CALM ? 'calm' : o.spd.toFixed(2) + ' m/s ' + Math.round(o.dir) + '°') : 'no wind (' + o.cal + ')') + ' · ' + Math.round(o.rssi) + ' dBm SNR ' + o.snr + ' · ' + (o.slot ? 'slot' : 'free') + (o.bv ? ' · ' + (o.bv / 1000).toFixed(2) + ' V' : '') + ' · lost ' + o.lost + (o.rxPps !== undefined ? ' · PPS+' + o.rxPps + ' ms' : '') + (validPos(o.lat, o.lon) ? ' · pos ' + o.lat.toFixed(6) + ', ' + o.lon.toFixed(6) : '');
+    case 'tx': return 'TX seq ' + o.seq + (o.ok ? ' ok' : ' FAILED') + ' · ' + o.airMs + ' ms · ' + (o.slot ? 'slot' : 'free') + (o.live ? '' : ' · no wind') + (o.len > 18 ? ' · + position' : '') + (o.ppsOff !== undefined ? ' · PPS+' + o.ppsOff + ' ms (late ' + o.late + ')' : '');
     case 'wu': return 'Calypso ' + o.inst + ' m/s from ' + o.dir + '°';
     case 'cal': return 'Calypso ' + o.unit + ' → ' + o.state;
     case 'cal_err': case 'cal_note': return 'Calypso: ' + o.msg;
     case 'boot': return 'BOOT ' + o.fw + ' · ' + o.role + (o.role === 'remote' ? ' S' + o.station : '') + ' · reset: ' + (RESET[o.reset] || o.reset) + ' · charge settings ' + (o.charge ? 'applied' : 'NOT applied') + ' · Calypso ' + (o.cal || 'none');
-    case 'radio': return 'LoRa radio ' + (o.status === 0 ? 'OK' : 'ERROR ' + o.status) + ' · ' + o.freq + ' MHz SF' + o.sf;
+    case 'radio': return 'LoRa radio ' + (o.status === 0 ? 'OK' : 'ERROR ' + o.status) + ' · ' + o.freq + ' MHz SF' + o.sf + (o.dbm !== undefined ? ' · ' + o.dbm + ' dBm' : '');
     case 'log': return o.tag + ': ' + o.msg;
+    case 'power_key': return o.state === 'hold' ? 'PWR held: powering off unless released' : 'PWR released: power-off cancelled';
+    case 'power_off': return 'POWER OFF (PWR button) at ' + (o.mv / 1000).toFixed(2) + ' V, up ' + o.up + ' s';
     case 'status': return 'status · ' + l.text;
     default: return l.text;
   }
@@ -512,7 +515,7 @@ function renderPositions(t) {
     const p = b.pos, tr = el('tr'), td = (x, c) => el('td', c || '', x);
     let from = '—';
     if (hub && b !== hub) { const r = distBear(hub.pos, p); from = fmtM(r.d) + ' @ ' + fmtBrg(r.brg); }
-    const acc = p.via === 'gps' ? (p.hdop ? 'HDOP ' + Number(p.hdop).toFixed(1) : '') + (p.n ? ' · avg ' + p.n + ' fixes' : '') + (p.sats ? ' · ' + p.sats + ' sats' : '')
+    const acc = p.via === 'gps' ? (p.settling ? 'settling (' + (p.n || 0) + '/' + SETTLE_N + ') · ' : '') + (p.hdop ? 'HDOP ' + Number(p.hdop).toFixed(1) : '') + (p.n ? ' · avg ' + p.n + ' fixes' : '') + (p.sats ? ' · ' + p.sats + ' sats' : '')
       : 'via Hub' + (p.sats ? ' · ' + p.sats + ' sats' : '');
     tr.append(td(boardLabel(b) + ' · ' + b.id), td(p.lat.toFixed(6) + ', ' + p.lon.toFixed(6)), td(from), td(acc, 'dim'), td(fmtAge(t - p.at), t - p.at > 30000 ? 'warn' : ''));
     return tr;

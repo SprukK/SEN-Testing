@@ -1,4 +1,4 @@
-// SEN POC Console V1.1.0 (LAB-06 POC debug console). Real-DOM (jsdom) test with a simulated Hub on USB (Web Serial)
+// SEN POC Console V1.1.1 (LAB-06 POC debug console). Real-DOM (jsdom) test with a simulated Hub on USB (Web Serial)
 // and simulated Remotes on Bluetooth (debug service), fed with lines generated from firmware S5-0.6.0's own
 // dbgf()/snprintf format strings (fixtures/poc-lines.json, generator: SEN-Wind-POC test/console/gen.py).
 // Checks: line reassembly across arbitrary chunk boundaries (USB reads and 20-byte notifications), board cards from
@@ -66,7 +66,7 @@ const cards=()=>[...d.querySelectorAll('#boards .card')];
 const card=id=>cards().find(c=>c.querySelector('.name').textContent.endsWith('· '+id));
 const val=(c,k)=>{if(!c)return null;const ks=[...c.querySelectorAll('.kv .k')];const i=ks.findIndex(x=>x.textContent===k);return i<0?null:ks[i].nextElementSibling;};
 await sleep(100);
-chk('version shown in title and header',d.title.includes('V1.1.0')&&$('ver').textContent==='V1.1.0');
+chk('version shown in title and header',d.title.includes('V1.1.1')&&$('ver').textContent==='V1.1.1');
 chk('USB and Bluetooth buttons enabled when the browser has both',!$('btnUsb').disabled&&!$('btnBt').disabled&&$('caps').textContent==='');
 
 // ---- Hub on USB ----
@@ -173,7 +173,7 @@ chk('CSV row content',lines[1].split(',').slice(1).join(',')==='1,200A,322,16519
 chk('CSV file name',/^sen-poc-wind-.*\.csv$/.test(w.lastDownload));
 click($('btnSaveLog'));await sleep(20);
 const log=await w.downloads[w.downloads.length-1].text();
-chk('log export: header, sources, every line with source and board',log.startsWith('SEN POC Console V1.1.0')&&log.includes('USB1=F009')&&log.includes('\tBT SEN-POC-68FE\t68FE\t{"ev":"boot"'));
+chk('log export: header, sources, every line with source and board',log.startsWith('SEN POC Console V1.1.1')&&log.includes('USB1=F009')&&log.includes('\tBT SEN-POC-68FE\t68FE\t{"ev":"boot"'));
 
 // ---- stale + disconnect / reconnect ----
 const realNow=w.Date.now;w.Date.now=()=>realNow()+12000;w.__poc.render();
@@ -232,6 +232,22 @@ chk('board without debug service: tells you to flash S5',w.__poc.S.logs.some(l=>
  chk('map: one marker per positioned board, labels as text elements',marks.length===3&&marks.every(m=>m.tip&&m.tip.nodeType===1)&&marks.map(m=>m.tip.textContent).join('|')==='Hub · F009|S1 · 200A|S2 · 68FE');
  chk('map fitted to all boards once',Array.isArray(fitted)&&fitted.length===3);
  delete w.L;}
+
+// ---- S6-0.7.1: settling position, PWR key, slot diagnostics, TX power ----
+{const P=w.__poc,sp=P.addSource('usb');P.handleLine(sp,FX.remoteSettling);P.render();
+ const prow=[...d.querySelectorAll('#posTable tr')].map(r=>[...r.children].map(td=>td.textContent));
+ const r1=prow.find(r=>r[0]==='S1 · 200A');
+ chk('unsettled GPS position labelled "settling (12/30)"',r1&&r1[3].startsWith('settling (12/30) · HDOP 3.4'),r1&&r1[3]);
+ P.handleLine(sp,FX.remoteStatusPos);P.render();
+ const r2=[...d.querySelectorAll('#posTable tr')].map(r=>[...r.children].map(td=>td.textContent)).find(r=>r[0]==='S1 · 200A');
+ chk('settled (or pre-0.7.1, no "ok" field) position not labelled settling',r2&&!r2[3].includes('settling'),r2&&r2[3]);
+ for(const k of ['txSlot','windRxPps','radio','pkHold','pkCancel','powerOff'])P.handleLine(sp,FX[k]);
+ $('fNoisy')&&($('fNoisy').checked=true);P.renderLog(true);const lt=$('log').textContent;
+ chk('tx summary shows PPS offset and lateness',lt.includes('PPS+250 ms (late 0)'));
+ chk('Hub wind summary shows RX time after its PPS',lt.includes('PPS+301 ms'));
+ chk('radio line shows TX power',lt.includes('SF7 · 22 dBm'));
+ chk('PWR hold / cancel / power-off summarised',lt.includes('PWR held: powering off unless released')&&lt.includes('PWR released: power-off cancelled')&&lt.includes('POWER OFF (PWR button) at 3.91 V, up 1234 s'));
+ chk('power-off line marked as a warning',[...d.querySelectorAll('#log .ln.wrn')].some(x=>x.textContent.includes('POWER OFF')));}
 
 // ---- clear ----
 click($('btnClear'));await sleep(10);
