@@ -2,6 +2,22 @@
 
 `index.html` is always the current probe; each version is kept alongside it for rollback.
 
+## POC Console V1.2.0 — 2026-11-29 (Probe unchanged at V1.9.0)
+For firmware S8 (relay) and S9 (Hub beacon). Shows relayed data clearly; older firmware reads as before.
+- **New "Relay" section:** per station over the last 60 s — path now (direct / via S2 / no signal), direct %,
+  relayed %, total %, which station carried it (and how many), median relay delay, and the Hub's since-boot
+  direct / relayed / holes-filled counts. Above it: Hub beacon on/off and the relay plan in words.
+- **Log:** relayed readings start with `↪ RELAYED via S2 (+70 ms)` and show how strongly the relay heard them;
+  Remote TX lines show `↪ CARRIED S1#529 (+60 ms)`; relay plan, recovered holes and test drops have their own lines;
+  all relay lines in purple; new **relay only** filter.
+- **Board cards:** stations get a "Path" row (direct / via S2 with the relayed share); Remotes a "Relay" row (OFF,
+  carries everything, carries S1 by Hub plan, or standby); the Hub a "Beacon" row.
+- **Positions:** a purple arrow from a station to the one carrying it (last 10 s), on the plot and on the map.
+- **Slot timing** now ignores relayed copies (they arrive in the carrier's slot, not the station's).
+- **CSV:** new `via` and `relay_age_ms` columns.
+- Tests: `pocconsoletest.js` 110/110 (fixtures include real S8 relayed lines from the 2026-11-29 field log);
+  Chrome at 412 / 780 / 1280 px: no sideways scroll.
+
 ## POC Console V1.1.1 — 2026-11-28 (Probe unchanged at V1.9.0)
 For firmware S6-0.7.1. Older firmware still reads as before.
 - **Settling positions.** A board whose GPS position isn't settled yet (fewer than 30 averaged fixes, or HDOP above 2) shows "settling (n/30)" in the positions table. Remotes send their position to the Hub only once it has settled.

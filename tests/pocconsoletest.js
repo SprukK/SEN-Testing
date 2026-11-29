@@ -1,4 +1,4 @@
-// SEN POC Console V1.1.1 (LAB-06 POC debug console). Real-DOM (jsdom) test with a simulated Hub on USB (Web Serial)
+// SEN POC Console V1.2.0 (LAB-06 POC debug console). Real-DOM (jsdom) test with a simulated Hub on USB (Web Serial)
 // and simulated Remotes on Bluetooth (debug service), fed with lines generated from firmware S5-0.6.0's own
 // dbgf()/snprintf format strings (fixtures/poc-lines.json, generator: SEN-Wind-POC test/console/gen.py).
 // Checks: line reassembly across arbitrary chunk boundaries (USB reads and 20-byte notifications), board cards from
@@ -66,7 +66,7 @@ const cards=()=>[...d.querySelectorAll('#boards .card')];
 const card=id=>cards().find(c=>c.querySelector('.name').textContent.endsWith('· '+id));
 const val=(c,k)=>{if(!c)return null;const ks=[...c.querySelectorAll('.kv .k')];const i=ks.findIndex(x=>x.textContent===k);return i<0?null:ks[i].nextElementSibling;};
 await sleep(100);
-chk('version shown in title and header',d.title.includes('V1.1.1')&&$('ver').textContent==='V1.1.1');
+chk('version shown in title and header',d.title.includes('V1.2.0')&&$('ver').textContent==='V1.2.0');
 chk('USB and Bluetooth buttons enabled when the browser has both',!$('btnUsb').disabled&&!$('btnBt').disabled&&$('caps').textContent==='');
 
 // ---- Hub on USB ----
@@ -167,13 +167,13 @@ chk('runaway line without newline flushed as raw',w.__poc.S.logs.some(l=>l.text.
 click($('btnSaveCsv'));await sleep(20);
 const csv=await w.downloads[w.downloads.length-1].text();
 const lines=csv.trim().split('\n');
-chk('CSV header',lines[0]==='pc_time_utc,station,board_id,seq,hub_ms,live,speed_ms,dir_from_deg,calypso,calypso_batt_pct,rssi_dbm,snr_db,gps_fix,slotted,lost,packet_v,board_batt_mv,gps_sats,usb,charging,lat,lon');
+chk('CSV header',lines[0]==='pc_time_utc,station,board_id,seq,hub_ms,live,speed_ms,dir_from_deg,calypso,calypso_batt_pct,rssi_dbm,snr_db,gps_fix,slotted,lost,packet_v,board_batt_mv,gps_sats,usb,charging,lat,lon,via,relay_age_ms');
 chk('CSV: one row per wind packet (240)',lines.length===241,String(lines.length-1));
-chk('CSV row content',lines[1].split(',').slice(1).join(',')==='1,200A,322,1651966,1,1.1,136,streaming,100,-24,12,1,1,145,3,3920,9,0,0,,');
+chk('CSV row content',lines[1].split(',').slice(1).join(',')==='1,200A,322,1651966,1,1.1,136,streaming,100,-24,12,1,1,145,3,3920,9,0,0,,,,');   // direct: via / age empty
 chk('CSV file name',/^sen-poc-wind-.*\.csv$/.test(w.lastDownload));
 click($('btnSaveLog'));await sleep(20);
 const log=await w.downloads[w.downloads.length-1].text();
-chk('log export: header, sources, every line with source and board',log.startsWith('SEN POC Console V1.1.1')&&log.includes('USB1=F009')&&log.includes('\tBT SEN-POC-68FE\t68FE\t{"ev":"boot"'));
+chk('log export: header, sources, every line with source and board',log.startsWith('SEN POC Console V1.2.0')&&log.includes('USB1=F009')&&log.includes('\tBT SEN-POC-68FE\t68FE\t{"ev":"boot"'));
 
 // ---- stale + disconnect / reconnect ----
 const realNow=w.Date.now;w.Date.now=()=>realNow()+12000;w.__poc.render();
@@ -248,6 +248,59 @@ chk('board without debug service: tells you to flash S5',w.__poc.S.logs.some(l=>
  chk('radio line shows TX power',lt.includes('SF7 · 22 dBm'));
  chk('PWR hold / cancel / power-off summarised',lt.includes('PWR held: powering off unless released')&&lt.includes('PWR released: power-off cancelled')&&lt.includes('POWER OFF (PWR button) at 3.91 V, up 1234 s'));
  chk('power-off line marked as a warning',[...d.querySelectorAll('#log .ln.wrn')].some(x=>x.textContent.includes('POWER OFF')));}
+
+// ---- V1.2.0: relayed data (firmware S8 relay, S9 beacon) ----
+{const P=w.__poc,hs=P.addSource('usb'),rs=P.addSource('bt'),T=Date.now();
+ P.S.wind.length=0;P.S.timing.clear();P.S.relayCache=null;
+ P.handleLine(hs,FX.s9HubStatus,T-100);
+ const base=JSON.parse(FX.s8WindDirect),via=JSON.parse(FX.s8WindVia);
+ // 30 s of S1: 10 direct, 18 relayed via S2, 2 missing (s 15, 16); S2 all direct
+ for(let i=0;i<30;i++){const t=T-30000+i*1000;
+   if(i<10){P.handleLine(hs,JSON.stringify({...base,seq:2000+i,hubMs:1000000+i*1000}),t);}
+   else if(i!==15&&i!==16){P.handleLine(hs,JSON.stringify({...via,seq:2000+i,hubMs:1000000+i*1000-70,age:60+i}),t);}
+   P.handleLine(hs,JSON.stringify({...base,st:2,id:'68FE',seq:5000+i,hubMs:1000150+i*1000,rxPps:334}),t+5);}
+ P.handleLine(hs,FX.s9Plan,T-50);
+ P.handleLine(rs,FX.s9RemoteStatus,T-40);
+ P.handleLine(rs,FX.s9Tx,T-30);
+ P.handleLine(hs,FX.s9Recovered,T-20);
+ P.render();
+ const m=P.relayStats(Date.now()), r1=m.get(1), r2=m.get(2);
+ chk('relay stats: S1 10 direct + 18 relayed of 30, carried by S2',r1&&r1.direct===10&&r1.relayed===18&&r1.expected===30&&r1.via.get(2)===18,r1&&JSON.stringify({d:r1.direct,r:r1.relayed,e:r1.expected}));
+ chk('relay stats: S1 path now "via S2" (no direct for 20 s), S2 path "direct"',r1&&r1.pathNow==='via S2'&&r2&&r2.pathNow==='direct'&&r2.relayed===0,r1&&r1.pathNow);
+ chk('relay delay median from the age field',r1&&r1.medianAge>=60&&r1.medianAge<=90,r1&&r1.medianAge);
+ const rows=[...d.querySelectorAll('#relayTable tr')].map(tr=>[...tr.children].map(td=>td.textContent));
+ const row1=rows.find(r=>r[0].startsWith('S1'));
+ chk('Relay table row S1: via S2 · 33 % direct · 60 % relayed · 93 % total · carried by S2 (18)',row1&&row1[1]==='via S2'&&row1[2]==='33 %'&&row1[3]==='60 %'&&row1[4]==='93 %'&&row1[5]==='S2 (18)',row1&&row1.join(' | '));
+ chk('Relay table: since-boot counts from the Hub status',row1&&/direct · \d+ relayed/.test(row1[7]),row1&&row1[7]);
+ chk('Relay note: beacon ON with the plan "S1 via S2"',$('relayNote').textContent.includes('Hub beacon ON')&&$('relayNote').textContent.includes('S1 via S2'),$('relayNote').textContent);
+ chk('relayed rows coloured as relay',[...d.querySelectorAll('#relayTable td.rel')].length>=3);
+ // slot timing ignores relayed copies (they arrive in the carrier's slot)
+ const tm=P.S.timing.get(1);
+ chk('slot timing for S1 uses only its direct packets',tm&&tm.pts.every(p=>p.seq<2010),tm&&tm.pts.length);
+ // log
+ $('fNoisy').checked=true;P.renderLog(true);const lt=$('log').textContent;
+ chk('log: relayed wind marked "↪ RELAYED via S2 (+N ms)" with how S2 heard it',lt.includes('↪ RELAYED via S2 (+')&&lt.includes('S2 heard it at -105 dBm'));
+ chk('log: remote TX shows what it carried',lt.includes('↪ CARRIED S1#529 (+60 ms)'));
+ chk('log: relay plan and recovered hole',lt.includes('RELAY PLAN · S1 via S2')&&lt.includes('S1 seq 101 recovered (hole filled via S2)'));
+ $('fRelay').checked=true;P.renderLog(true);
+ const relRows=[...d.querySelectorAll('#log .ln')];
+ chk('"relay only" filter shows only relay lines, all coloured',relRows.length>0&&relRows.every(x=>x.classList.contains('rel')),relRows.length);
+ $('fRelay').checked=false;P.renderLog(true);
+ // board cards
+ const cards=[...d.querySelectorAll('.card')].map(c=>c.textContent);
+ chk('Hub card: Beacon on with the plan',cards.some(c=>c.includes('Beaconon · S1 via S2')));
+ chk('Remote S2 card: carries S1 (Hub plan)',cards.some(c=>c.includes('Relaycarries S1 (Hub plan) · carried 412')));
+ chk('S1 card: path via S2 with relayed share',cards.some(c=>c.includes('Pathvia S2 · 60 % relayed (60 s)')),cards.find(c=>c.startsWith('S1'))?.slice(0,200));
+ // plan text helper
+ chk('plan text: anyone / nothing',P.planText(8,[0,0,255,0])==='S3 via anyone'&&P.planText(0,[0,0,0,0]).startsWith('nothing to relay'));
+ P.handleLine(hs,FX.s9HubStatusNoBeacon,Date.now());P.render();
+ chk('Relay note: beacon OFF explained',$('relayNote').textContent.includes('beacon OFF'));
+ // CSV columns
+ click($('btnSaveCsv'));await sleep(20);const csv=await w.downloads[w.downloads.length-1].text();
+ const head=csv.split('\n')[0].split(','),vi=head.indexOf('via'),ai=head.indexOf('relay_age_ms');
+ const relLine=csv.split('\n').find(l=>l.split(',')[vi]==='2');
+ chk('CSV: via + relay_age_ms columns filled for relayed readings',vi>0&&ai===vi+1&&relLine&&Number(relLine.split(',')[ai])>=60,head.slice(-3).join(','));
+}
 
 // ---- clear ----
 click($('btnClear'));await sleep(10);

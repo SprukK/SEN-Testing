@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SEN POC Console V1.1.1</title>
+<title>SEN POC Console V1.2.0</title>
 <link rel="icon" href="data:,">
 <style>
-  :root { --bg:#0f1214; --panel:#171b1e; --line:#262c31; --ink:#e6e9eb; --dim:#8a949c; --ok:#4cc38a; --warn:#e5b64a; --bad:#ef6b5e; --acc:#5aa9e6; }
+  :root { --bg:#0f1214; --panel:#171b1e; --line:#262c31; --ink:#e6e9eb; --dim:#8a949c; --ok:#4cc38a; --warn:#e5b64a; --bad:#ef6b5e; --acc:#5aa9e6; --rel:#b48cf2; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; }
   header { position:sticky; top:0; z-index:2; background:var(--bg); border-bottom:1px solid var(--line); padding:10px 14px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
@@ -37,6 +37,8 @@
   .kv { display:grid; grid-template-columns:76px 1fr; gap:2px 8px; font-size:13px; }
   .kv .k { color:var(--dim); }
   .kv .v { font-variant-numeric:tabular-nums; }
+  .b.rel { color:var(--rel); border-color:#5a3f86; }
+  .rel { color:var(--rel); } .ln.rel { color:var(--rel); }
   .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); } .dim { color:var(--dim); }
   table { border-collapse:collapse; width:100%; font-size:13px; font-variant-numeric:tabular-nums; }
   th, td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
@@ -59,7 +61,7 @@
 </head>
 <body>
 <header>
-  <h1>SEN POC Console <small id="ver">V1.1.1</small></h1>
+  <h1>SEN POC Console <small id="ver">V1.2.0</small></h1>
   <button class="pri" id="btnUsb">Connect USB…</button>
   <button class="pri" id="btnBt">Connect Bluetooth…</button>
   <button id="btnSaveLog">Save log</button>
@@ -71,6 +73,13 @@
 <main>
   <h2>Boards</h2>
   <div class="grid" id="boards"><div class="empty">Connect the Hub over USB to see all stations. Connect Remotes over USB or Bluetooth for their own detail and logs.</div></div>
+
+  <h2>Relay</h2>
+  <div class="note" id="relayNote" style="margin-bottom:6px">Needs the Hub (USB or Bluetooth) and firmware S8 or later.</div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Station</th><th>Path now</th><th>Last 60 s: direct</th><th>relayed</th><th>total</th><th>Carried by</th><th>Relay delay</th><th>Since Hub boot</th></tr></thead>
+    <tbody id="relayTable"><tr><td colspan="8" class="dim">No relay data yet.</td></tr></tbody>
+  </table></div>
 
   <h2>Positions (GPS)</h2>
   <div class="posbar">
@@ -99,6 +108,7 @@
     <label><input type="checkbox" id="fErr"> errors &amp; warnings only</label>
     <label><input type="checkbox" id="fStatus"> status lines</label>
     <label><input type="checkbox" id="fNoisy" checked> wind / tx / Calypso frames</label>
+    <label><input type="checkbox" id="fRelay"> relay only</label>
     <label><input type="checkbox" id="fRaw"> raw JSON</label>
     <input type="search" id="fText" placeholder="search">
     <label><input type="checkbox" id="fPause"> pause</label>
@@ -108,7 +118,7 @@
 </main>
 <script>
 'use strict';
-const VERSION = 'V1.1.1';
+const VERSION = 'V1.2.0';
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
 const HUB_SVC = '5e4e0100-0000-4000-8000-5e4e5e4e0000';
@@ -117,6 +127,7 @@ const CALM = 0.2, SLOT_W = 150;
 const RESET = ['unknown', 'power-on', 'external pin', 'software', 'PANIC', 'interrupt watchdog', 'task watchdog',
   'watchdog', 'deep sleep', 'BROWNOUT', 'SDIO', 'USB', 'JTAG', 'eFuse', 'power glitch', 'CPU lockup'];
 const NOISY = new Set(['wind', 'wu', 'tx']);
+const RELAY_WIN = 60000, PATH_MS = 3000;   // relay table window; 'path now' looks at the last 3 s
 const SETTLE_N = 30;   // firmware S6-0.7.1: a position counts once 30 fixes are averaged at HDOP <= 2
 
 const $ = id => document.getElementById(id);
@@ -132,6 +143,7 @@ const S = {
   logs: [],             // {t, src, id, text, ev, obj, lvl}
   wind: [],             // hub wind events (CSV)
   timing: new Map(),    // station no -> {pts:[{seq,hubMs,slot}], id}
+  plan: null,           // last relay plan from the Hub {t, need, plan[]} (S9 beacon)
   srcN: 0, logDirty: true, shown: 0
 };
 
@@ -146,6 +158,7 @@ function lineLevel(ev, obj) {
   if (!ev) return 'raw';
   if (ev === 'cal_err' || (ev === 'boot' && [4, 5, 6, 7, 9, 14, 15].includes(obj.reset)) ||
       (ev === 'radio' && obj.status !== 0) || (ev === 'log' && obj.lvl === 'error')) return 'err';
+  if ((ev === 'wind' && obj.via) || (ev === 'tx' && Array.isArray(obj.rel) && obj.rel.length) || ev === 'relay_plan' || ev === 'recovered' || ev === 'test_drop') return 'rel';
   if (ev === 'rx_foreign' || (ev === 'log' && obj.lvl === 'warn') || (ev === 'tx' && obj.ok === false) || ev === 'power_off') return 'wrn';
   return '';
 }
@@ -169,6 +182,7 @@ function handleLine(src, text, t = now()) {
     b.links.set(src.kind, t);
     const gp = obj.gps || {};
     if (validPos(gp.lat, gp.lon)) b.pos = { lat: gp.lat, lon: gp.lon, alt: gp.alt, hdop: gp.hdop, n: gp.n, sats: gp.sats, settling: gp.ok === false, at: t, via: 'gps' };
+    if (obj.role === 'hub' && obj.lora && Array.isArray(obj.lora.plan)) S.plan = { t, need: obj.lora.need, plan: obj.lora.plan, beacon: obj.lora.beacon };
     if (obj.role === 'hub' && Array.isArray(obj.stations)) {
       for (const s of obj.stations) {
         if (!s || typeof s.id !== 'string') continue;
@@ -181,6 +195,8 @@ function handleLine(src, text, t = now()) {
           r.pos = { lat: s.lat, lon: s.lon, sats: s.sats, at: t - (Number(s.pa) || 0) * 1000, via: 'hub' };
       }
     }
+  } else if (ev === 'relay_plan') {
+    S.plan = { t, need: obj.need, plan: Array.isArray(obj.plan) ? obj.plan : [] };
   } else if (ev === 'boot' && src.boardId) {
     const b = board(src.boardId);
     b.boots++; b.lastBoot = { t, reset: obj.reset, charge: obj.charge }; b.role = obj.role; b.station = obj.station; b.fw = obj.fw;
@@ -193,7 +209,7 @@ function handleLine(src, text, t = now()) {
       if (!(r.pos && r.pos.via === 'gps' && t - r.pos.at < STALE_MS)) r.pos = { lat: obj.lat, lon: obj.lon, sats: obj.sats, at: t, via: 'hub' };
     }
     if (S.wind.length > LOG_KEEP) S.wind.splice(0, S.wind.length - LOG_KEEP);
-    if (Number.isFinite(obj.hubMs) && Number.isFinite(obj.seq)) {
+    if (Number.isFinite(obj.hubMs) && Number.isFinite(obj.seq) && !obj.via) {   // relayed copies arrive in the carrier's slot
       const k = obj.st;
       if (!S.timing.has(k)) S.timing.set(k, { pts: [], id: obj.id });
       const tm = S.timing.get(k);
@@ -337,13 +353,26 @@ function renderBoard(b, t) {
     } else kv(box, 'Calypso', 'none set', 'dim');
     const l = st.lora || {};
     if (l.err) kv(box, 'LoRa', 'radio error ' + l.err, 'bad');
-    else if (st.role === 'remote') kv(box, 'LoRa TX', l.tx + ' sent · ' + l.fail + ' failed · duty ' + Number(l.duty).toFixed(1) + ' % · ' + (l.slot ? 'slotted' : 'free-run'), l.fail ? 'warn' : l.slot ? 'ok' : '');
-    else kv(box, 'LoRa RX', (st.stations || []).length + ' station(s) · foreign ' + l.foreign);
+    else if (st.role === 'remote') {
+      kv(box, 'LoRa TX', l.tx + ' sent · ' + l.fail + ' failed · duty ' + Number(l.duty).toFixed(1) + ' % · ' + (l.slot ? 'slotted' : 'free-run'), l.fail ? 'warn' : l.slot ? 'ok' : '');
+      if (l.relay !== undefined) {
+        const carry = [1, 2, 3, 4].filter(i => (l.allow || 0) & (1 << i)).map(i => 'S' + i).join(' ');
+        const mode = !l.relay ? 'OFF' : !l.beacon ? 'carries everything it hears (no Hub beacon)'
+          : carry ? 'carries ' + carry + ' (Hub plan)' : 'standby (Hub needs nothing)';
+        kv(box, 'Relay', mode + (l.relay ? ' · carried ' + l.relSent + ' · overheard ' + l.heard : ''), l.relay ? 'rel' : 'dim');
+      }
+    } else {
+      kv(box, 'LoRa RX', (st.stations || []).length + ' station(s) · foreign ' + l.foreign);
+      if (l.beacon !== undefined) kv(box, 'Beacon', l.beacon ? 'on · ' + planText(l.need, l.plan) : 'off (no GPS pulse): every Remote carries everything', l.beacon ? 'rel' : 'warn');
+    }
   } else if (hub) {
     kv(box, 'GPS', (hub.gps ? 'fix' : 'no fix') + (hub.v >= 3 ? ' · ' + hub.sats + ' sats' : '') + ' · ' + (hub.slot ? 'slotted' : 'free-run'), hub.slot ? 'ok' : 'warn');
     kv(box, 'Calypso', hub.cal + (hub.cbatt >= 0 ? ' · ' + hub.cbatt + ' %' : ''), hub.cal === 'streaming' ? 'ok' : 'warn');
   }
   if (hub) {
+    const rs = relayStats(t).get(hub.st);
+    if (rs && rs.relayed) kv(box, 'Path', rs.pathNow + ' · ' + Math.round(rs.relayed * 100 / rs.expected) + ' % relayed (60 s)', 'rel');
+    else if (hub.relayed !== undefined) kv(box, 'Path', 'direct', 'ok');
     const tot = hub.rx + hub.lost;
     kv(box, 'At Hub', Math.round(hub.rssi) + ' dBm · SNR ' + Number(hub.snr).toFixed(1) + ' · loss ' + (tot ? (hub.lost * 100 / tot).toFixed(1) : '0') + ' % · ' + fmtAge(hub.age) + (hub.dup ? ' · DUPLICATE station no.' : ''), hub.dup || hub.age > 3000 ? 'bad' : '');
   }
@@ -431,7 +460,14 @@ function renderSources() {
   }));
 }
 
+function planText(need, plan) {
+  const parts = [];
+  (plan || []).forEach((r, i) => { if (need & (1 << (i + 1))) parts.push('S' + (i + 1) + ' via ' + (r === 255 ? 'anyone' : 'S' + r)); });
+  return parts.length ? parts.join(', ') : 'nothing to relay (all stations heard directly)';
+}
+
 function logMatches(l) {
+  if ($('fRelay').checked && l.lvl !== 'rel') return false;
   const f = { board: $('fBoard').value, err: $('fErr').checked, status: $('fStatus').checked, noisy: $('fNoisy').checked, text: $('fText').value.trim().toLowerCase() };
   if (f.board && l.id !== f.board) return false;
   if (f.err && l.lvl !== 'err' && l.lvl !== 'wrn') return false;
@@ -445,8 +481,8 @@ function summary(l) {
   const o = l.obj;
   if (!o || $('fRaw').checked) return l.text;
   switch (l.ev) {
-    case 'wind': return 'S' + o.st + ' ' + o.id + ' seq ' + o.seq + ' · ' + (o.live ? (o.spd < CALM ? 'calm' : o.spd.toFixed(2) + ' m/s ' + Math.round(o.dir) + '°') : 'no wind (' + o.cal + ')') + ' · ' + Math.round(o.rssi) + ' dBm SNR ' + o.snr + ' · ' + (o.slot ? 'slot' : 'free') + (o.bv ? ' · ' + (o.bv / 1000).toFixed(2) + ' V' : '') + ' · lost ' + o.lost + (o.rxPps !== undefined ? ' · PPS+' + o.rxPps + ' ms' : '') + (validPos(o.lat, o.lon) ? ' · pos ' + o.lat.toFixed(6) + ', ' + o.lon.toFixed(6) : '');
-    case 'tx': return 'TX seq ' + o.seq + (o.ok ? ' ok' : ' FAILED') + ' · ' + o.airMs + ' ms · ' + (o.slot ? 'slot' : 'free') + (o.live ? '' : ' · no wind') + (o.len > 18 ? ' · + position' : '') + (o.ppsOff !== undefined ? ' · PPS+' + o.ppsOff + ' ms (late ' + o.late + ')' : '');
+    case 'wind': return (o.via ? '↪ RELAYED via S' + o.via + ' (+' + o.age + ' ms) · ' : '') + 'S' + o.st + ' ' + o.id + ' seq ' + o.seq + ' · ' + (o.live ? (o.spd < CALM ? 'calm' : o.spd.toFixed(2) + ' m/s ' + Math.round(o.dir) + '°') : 'no wind (' + o.cal + ')') + ' · ' + (o.via ? 'S' + o.via + ' heard it at ' + Math.round(o.rssi) + ' dBm' : Math.round(o.rssi) + ' dBm SNR ' + o.snr) + ' · ' + (o.slot ? 'slot' : 'free') + (o.bv ? ' · ' + (o.bv / 1000).toFixed(2) + ' V' : '') + ' · lost ' + o.lost + (o.rxPps !== undefined ? ' · PPS+' + o.rxPps + ' ms' : '') + (validPos(o.lat, o.lon) ? ' · pos ' + o.lat.toFixed(6) + ', ' + o.lon.toFixed(6) : '');
+    case 'tx': return 'TX seq ' + o.seq + (o.ok ? ' ok' : ' FAILED') + ' · ' + o.airMs + ' ms · ' + (o.slot ? 'slot' : 'free') + (o.live ? '' : ' · no wind') + (o.len > 18 ? ' · + position' : '') + (o.ppsOff !== undefined ? ' · PPS+' + o.ppsOff + ' ms (late ' + o.late + ')' : '') + (Array.isArray(o.rel) && o.rel.length ? ' · ↪ CARRIED ' + o.rel.map(r => 'S' + r[0] + '#' + r[1] + ' (+' + r[2] + ' ms)').join(', ') : '');
     case 'wu': return 'Calypso ' + o.inst + ' m/s from ' + o.dir + '°';
     case 'cal': return 'Calypso ' + o.unit + ' → ' + o.state;
     case 'cal_err': case 'cal_note': return 'Calypso: ' + o.msg;
@@ -455,6 +491,9 @@ function summary(l) {
     case 'log': return o.tag + ': ' + o.msg;
     case 'power_key': return o.state === 'hold' ? 'PWR held: powering off unless released' : 'PWR released: power-off cancelled';
     case 'power_off': return 'POWER OFF (PWR button) at ' + (o.mv / 1000).toFixed(2) + ' V, up ' + o.up + ' s';
+    case 'relay_plan': return 'RELAY PLAN · ' + planText(o.need, o.plan);
+    case 'recovered': return '↪ S' + o.st + ' seq ' + o.seq + ' recovered (hole filled' + (o.via ? ' via S' + o.via : '') + ')';
+    case 'test_drop': return 'TEST: S' + o.st + ' seq ' + o.seq + ' direct packet ignored by the Hub';
     case 'status': return 'status · ' + l.text;
     default: return l.text;
   }
@@ -480,6 +519,67 @@ function renderLog(full) {
   S.shown = S.logs.length;
   $('logCount').textContent = S.logs.length + ' lines';
   if (atBottom || full) box.scrollTop = box.scrollHeight;
+}
+
+// ---------------- relay (S8 / S9) ----------------
+// Per station over the last 60 s of Hub wind lines: direct vs relayed readings, carriers, relay delay.
+function relayStats(t) {
+  if (S.relayCache && S.relayCache.t === t) return S.relayCache.m;
+  const m = new Map();
+  for (let i = S.wind.length - 1; i >= 0; i--) {
+    const w = S.wind[i];
+    if (t - w.t > RELAY_WIN) break;
+    if (!m.has(w.st)) m.set(w.st, { st: w.st, id: w.id, direct: 0, relayed: 0, minSeq: w.seq, maxSeq: w.seq, tMin: w.t, tMax: w.t, via: new Map(), ages: [], lastDirect: 0, lastRelay: 0, lastVia: 0 });
+    const r = m.get(w.st);
+    r.minSeq = Math.min(r.minSeq, w.seq); r.maxSeq = Math.max(r.maxSeq, w.seq); r.tMin = Math.min(r.tMin, w.t); r.tMax = Math.max(r.tMax, w.t);
+    if (w.via) {
+      r.relayed++; r.via.set(w.via, (r.via.get(w.via) || 0) + 1); r.ages.push(Number(w.age) || 0);
+      if (w.t > r.lastRelay) { r.lastRelay = w.t; r.lastVia = w.via; }
+    } else { r.direct++; r.lastDirect = Math.max(r.lastDirect, w.t); }
+  }
+  for (const r of m.values()) {
+    // expected readings = sequence span (1 per second), unless the station restarted inside the window (span
+    // much longer than the time covered): then fall back to the seconds covered
+    const spanSeq = r.maxSeq - r.minSeq + 1, spanT = Math.round((r.tMax - r.tMin) / 1000) + 1;
+    r.expected = Math.max(1, spanSeq <= spanT * 1.5 + 5 ? spanSeq : spanT, r.direct + r.relayed);
+    r.ages.sort((a, b) => a - b);
+    r.medianAge = r.ages.length ? r.ages[r.ages.length >> 1] : null;
+    r.pathNow = t - r.lastDirect < PATH_MS ? 'direct' : t - r.lastRelay < PATH_MS ? 'via S' + r.lastVia : 'no signal';
+  }
+  S.relayCache = { t, m };
+  return m;
+}
+
+function renderRelay(t) {
+  const m = relayStats(t);
+  const hubB = [...S.boards.values()].find(b => b.role === 'hub' && b.status && t - b.statusAt < STALE_MS);
+  const hubSt = hubB ? hubB.status.stations || [] : [];
+  const lora = hubB && hubB.status.lora || {};
+  let note;
+  if (!hubB) note = 'Needs the Hub (USB or Bluetooth).';
+  else if (lora.beacon === undefined) note = lora.relay === undefined ? 'Hub firmware without relay (before S8).' : 'Hub S8: every Remote carries everything it hears (no beacon in this firmware).';
+  else if (!lora.beacon) note = 'Hub beacon OFF (no GPS pulse at the Hub): every Remote carries everything it hears.';
+  else note = 'Hub beacon ON · plan: ' + planText(lora.need, lora.plan) + (lora.copies ? ' · copies dropped since boot: ' + lora.copies : '');
+  $('relayNote').textContent = note;
+  if (!m.size && !hubSt.length) return;
+  const sts = new Set([...m.keys(), ...hubSt.map(x => x.st)]);
+  const rows = [...sts].sort((a, b) => a - b).map(st => {
+    const r = m.get(st), h = hubSt.find(x => x.st === st), tr = el('tr'), td = (x, c) => el('td', c || '', x);
+    const pct = (n, of) => of ? Math.round(n * 100 / of) + ' %' : '—';
+    if (!r) { tr.append(td('S' + st + (h ? ' · ' + h.id : '')), td('no signal', 'bad'), td('—'), td('—'), td('—'), td('—'), td('—'), td(h && h.direct !== undefined ? h.direct + ' direct · ' + h.relayed + ' relayed' : '—', 'dim')); return tr; }
+    const total = Math.min(r.direct + r.relayed, r.expected);
+    const carriers = [...r.via.entries()].sort((a, b) => b[1] - a[1]).map(([v, n]) => 'S' + v + ' (' + n + ')').join(', ');
+    tr.append(td('S' + st + ' · ' + r.id),
+      td(r.pathNow, r.pathNow === 'direct' ? 'ok' : r.pathNow === 'no signal' ? 'bad' : 'rel'),
+      td(pct(r.direct, r.expected), r.direct / r.expected >= 0.9 ? 'ok' : r.direct / r.expected >= 0.7 ? 'warn' : 'bad'),
+      td(pct(r.relayed, r.expected), r.relayed ? 'rel' : 'dim'),
+      td(pct(total, r.expected), total / r.expected >= 0.9 ? 'ok' : total / r.expected >= 0.7 ? 'warn' : 'bad'),
+      td(carriers || '—', carriers ? 'rel' : 'dim'),
+      td(r.medianAge == null ? '—' : r.medianAge + ' ms median'),
+      td(h && h.direct !== undefined ? h.direct + ' direct · ' + h.relayed + ' relayed' + (h.rec ? ' · ' + h.rec + ' holes filled' : '') : '—', 'dim'));
+    return tr;
+  });
+  $('relayTable').replaceChildren(...rows);
 }
 
 // ---------------- positions ----------------
@@ -555,6 +655,18 @@ function plotPositions(list, ref) {
       nodes.push(mk('text', { x: X(hub.e) + (X(p.e) - X(hub.e)) * 0.82 + 10, y: Y(hub.n) + (Y(p.n) - Y(hub.n)) * 0.82 + 16, fill: '#5aa9e6', 'font-size': 12 }, fmtM(r)));
     }
   }
+  // relay links (last 10 s): purple arrow from the station to the one carrying it
+  const rs = relayStats(now());
+  for (const p of pts) {
+    const r = p.b.station && rs.get(p.b.station);
+    if (!r || !r.lastVia || now() - r.lastRelay > 10000) continue;
+    const c = pts.find(q => q.b.role !== 'hub' && q.b.station === r.lastVia);
+    if (!c) continue;
+    nodes.push(mk('line', { x1: X(p.e), y1: Y(p.n), x2: X(c.e), y2: Y(c.n), stroke: '#b48cf2', 'stroke-width': 3, 'marker-end': 'url(#relArrow)' }));
+    nodes.push(mk('text', { x: (X(p.e) + X(c.e)) / 2 + 8, y: (Y(p.n) + Y(c.n)) / 2 - 6, fill: '#b48cf2', 'font-size': 12 }, 'relay'));
+  }
+  const defs = mk('defs', {}), mrk = mk('marker', { id: 'relArrow', viewBox: '0 0 10 10', refX: 16, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' });
+  mrk.append(mk('path', { d: 'M0,0 L10,5 L0,10 z', fill: '#b48cf2' })); defs.append(mrk); nodes.unshift(defs);
   for (const p of pts) {
     const isHub = p.b.role === 'hub';
     nodes.push(mk('circle', { cx: X(p.e), cy: Y(p.n), r: isHub ? 7 : 6, fill: isHub ? '#e5b64a' : '#4cc38a', stroke: '#0f1214', 'stroke-width': 2 }));
@@ -606,6 +718,18 @@ function updateMap(list) {
       S.mapMarks.set(b.id, m);
     } else m.setLatLng(ll);
   }
+  if (!S.relayLines) S.relayLines = new Map();
+  const rs = relayStats(now());
+  for (const b of list) {
+    const r = b.station && b.role !== 'hub' && rs.get(b.station);
+    const c = r && r.lastVia && now() - r.lastRelay <= 10000 && list.find(x => x.role !== 'hub' && x.station === r.lastVia);
+    let ln = S.relayLines.get(b.id);
+    if (c) {
+      const pts = [[b.pos.lat, b.pos.lon], [c.pos.lat, c.pos.lon]];
+      if (!ln) { ln = L.polyline(pts, { color: '#b48cf2', weight: 4, opacity: 0.9 }).bindTooltip(el('span', null, boardLabel(b) + ' relayed by ' + boardLabel(c))).addTo(S.map); S.relayLines.set(b.id, ln); }
+      else ln.setLatLngs(pts);
+    } else if (ln) { ln.remove(); S.relayLines.delete(b.id); }
+  }
   if (!S.mapFitted && list.length) { fitMap(list); S.mapFitted = true; }
 }
 function fitMap(list) {
@@ -616,7 +740,7 @@ function fitMap(list) {
 
 function render() {
   const t = now();
-  renderSources(); renderBoards(t); renderTiming(); renderPositions(t);
+  renderSources(); renderBoards(t); renderRelay(t); renderTiming(); renderPositions(t);
   if (S.logDirty) { S.logDirty = false; renderLog(false); }
 }
 
@@ -630,10 +754,10 @@ function saveLog() {
   const head = 'SEN POC Console ' + VERSION + ' · ' + new Date().toISOString() + '\n' + navigator.userAgent + '\nSources: ' + S.sources.map(s => s.label + (s.boardId ? '=' + s.boardId : '')).join(', ') + '\n\n';
   download('sen-poc-log-' + stamp() + '.txt', head + S.logs.map(l => new Date(l.t).toISOString() + '\t' + l.src + '\t' + l.id + '\t' + l.text).join('\n') + '\n', 'text/plain');
 }
-const CSV_COLS = ['pc_time_utc', 'station', 'board_id', 'seq', 'hub_ms', 'live', 'speed_ms', 'dir_from_deg', 'calypso', 'calypso_batt_pct', 'rssi_dbm', 'snr_db', 'gps_fix', 'slotted', 'lost', 'packet_v', 'board_batt_mv', 'gps_sats', 'usb', 'charging', 'lat', 'lon'];
+const CSV_COLS = ['pc_time_utc', 'station', 'board_id', 'seq', 'hub_ms', 'live', 'speed_ms', 'dir_from_deg', 'calypso', 'calypso_batt_pct', 'rssi_dbm', 'snr_db', 'gps_fix', 'slotted', 'lost', 'packet_v', 'board_batt_mv', 'gps_sats', 'usb', 'charging', 'lat', 'lon', 'via', 'relay_age_ms'];
 function csvCell(v) { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
 function saveCsv() {
-  const rows = S.wind.map(w => [new Date(w.t).toISOString(), w.st, w.id, w.seq, w.hubMs, w.live ? 1 : 0, w.spd, w.dir, w.cal, w.batt, w.rssi, w.snr, w.gps ? 1 : 0, w.slot ? 1 : 0, w.lost, w.v, w.bv, w.sats, w.usb ? 1 : 0, w.chg ? 1 : 0, validPos(w.lat, w.lon) ? w.lat.toFixed(7) : '', validPos(w.lat, w.lon) ? w.lon.toFixed(7) : ''].map(csvCell).join(','));
+  const rows = S.wind.map(w => [new Date(w.t).toISOString(), w.st, w.id, w.seq, w.hubMs, w.live ? 1 : 0, w.spd, w.dir, w.cal, w.batt, w.rssi, w.snr, w.gps ? 1 : 0, w.slot ? 1 : 0, w.lost, w.v, w.bv, w.sats, w.usb ? 1 : 0, w.chg ? 1 : 0, validPos(w.lat, w.lon) ? w.lat.toFixed(7) : '', validPos(w.lat, w.lon) ? w.lon.toFixed(7) : '', w.via || '', w.via ? w.age : ''].map(csvCell).join(','));
   download('sen-poc-wind-' + stamp() + '.csv', CSV_COLS.join(',') + '\n' + rows.join('\n') + '\n', 'text/csv');
 }
 
@@ -649,11 +773,11 @@ function init() {
   $('btnSaveCsv').onclick = saveCsv;
   $('btnMap').onclick = showMap;
   $('btnFit').onclick = () => fitMap(positioned(now()));
-  $('btnClear').onclick = () => { S.logs = []; S.wind = []; S.timing.clear(); S.boards.clear(); S.shown = 0; $('boards').replaceChildren(el('div', 'empty', 'Cleared. Waiting for data…')); $('timing').replaceChildren(); $('posTable').replaceChildren(); $('posPairs').textContent = ''; $('posPlot').replaceChildren(); renderLog(true); };
-  for (const id of ['fBoard', 'fErr', 'fStatus', 'fNoisy', 'fRaw', 'fText', 'fPause']) $(id).addEventListener('input', () => renderLog(true));
+  $('btnClear').onclick = () => { S.logs = []; S.wind = []; S.plan = null; S.relayCache = null; $('relayTable').replaceChildren(); $('relayNote').textContent = 'Cleared.'; S.timing.clear(); S.boards.clear(); S.shown = 0; $('boards').replaceChildren(el('div', 'empty', 'Cleared. Waiting for data…')); $('timing').replaceChildren(); $('posTable').replaceChildren(); $('posPairs').textContent = ''; $('posPlot').replaceChildren(); renderLog(true); };
+  for (const id of ['fBoard', 'fErr', 'fStatus', 'fNoisy', 'fRelay', 'fRaw', 'fText', 'fPause']) $(id).addEventListener('input', () => renderLog(true));
   setInterval(render, 300);
 }
-window.__poc = { S, handleLine, makeLineReader, addSource, timingStats, render, renderLog, saveCsv, saveLog, VERSION, enu, distBear, validPos, showMap };
+window.__poc = { S, handleLine, relayStats, planText, makeLineReader, addSource, timingStats, render, renderLog, saveCsv, saveLog, VERSION, enu, distBear, validPos, showMap };
 init();
 </script>
 </body>
