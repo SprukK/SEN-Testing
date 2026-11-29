@@ -2,6 +2,18 @@
 
 `index.html` is always the current probe; each version is kept alongside it for rollback.
 
+## POC Console V1.3.0 — 2026-11-29 (Probe unchanged at V1.9.0)
+For firmware S10 (YGC-CSM sensor, alone or next to the Calypso on the same board). Older firmware reads as before.
+- **Board cards:** a YGC-only station's wind is labelled `YGC ·`; a board with both sensors shows the YGC wind as a
+  second line under the Calypso wind. New rows: **YGC** (live / stale / no reply, main or second wind, TX/RX swapped,
+  ok / timeouts / CRC / other counters, last error) and **Air** (°C · %RH · hPa **station** pressure, — = not fitted).
+  Stations seen only through the Hub get the same rows from the Hub's station table.
+- **Log:** Hub wind lines add `YGC main`, `YGC 3.42 m/s from 264°` and `air …`; TX lines `+ YGC wind` / `+ air`
+  (and no longer call every packet longer than 18 bytes "+ position"); boot lines name the YGC.
+- **CSV:** 7 new columns at the end: `wind_source`, `ygc_live`, `ygc_speed_ms`, `ygc_dir_from_deg`, `air_temp_c`,
+  `air_rh_pct`, `air_station_p_hpa`.
+- Tests: `pocconsoletest.js` 123/123 (13 new S10 checks); Chrome at 412 / 780 / 1280 px: no sideways scroll, no errors.
+
 ## POC Console V1.2.0 — 2026-11-29 (Probe unchanged at V1.9.0)
 For firmware S8 (relay) and S9 (Hub beacon). Shows relayed data clearly; older firmware reads as before.
 - **New "Relay" section:** per station over the last 60 s — path now (direct / via S2 / no signal), direct %,

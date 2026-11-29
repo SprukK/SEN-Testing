@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SEN POC Console V1.2.0</title>
+<title>SEN POC Console V1.3.0</title>
 <link rel="icon" href="data:,">
 <style>
   :root { --bg:#0f1214; --panel:#171b1e; --line:#262c31; --ink:#e6e9eb; --dim:#8a949c; --ok:#4cc38a; --warn:#e5b64a; --bad:#ef6b5e; --acc:#5aa9e6; --rel:#b48cf2; }
@@ -29,6 +29,7 @@
   .card .top { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
   .card .name { font-size:17px; font-weight:650; }
   .card .wind { font-size:22px; font-weight:650; font-variant-numeric:tabular-nums; margin:4px 0 6px; }
+  .card .wind2 { font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; margin:-2px 0 6px; color:var(--dim, #9aa3ad); }
   .badges { display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; }
   .b { font-size:11px; padding:1px 6px; border-radius:4px; border:1px solid var(--line); color:var(--dim); white-space:nowrap; }
   .b.on { color:var(--ok); border-color:#2d6b4e; }
@@ -61,7 +62,7 @@
 </head>
 <body>
 <header>
-  <h1>SEN POC Console <small id="ver">V1.2.0</small></h1>
+  <h1>SEN POC Console <small id="ver">V1.3.0</small></h1>
   <button class="pri" id="btnUsb">Connect USB…</button>
   <button class="pri" id="btnBt">Connect Bluetooth…</button>
   <button id="btnSaveLog">Save log</button>
@@ -118,7 +119,7 @@
 </main>
 <script>
 'use strict';
-const VERSION = 'V1.2.0';
+const VERSION = 'V1.3.0';
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
 const HUB_SVC = '5e4e0100-0000-4000-8000-5e4e5e4e0000';
@@ -310,6 +311,13 @@ function windText(live, spd, dir) {
   return spd < CALM ? spd.toFixed(2) + ' m/s · calm' : spd.toFixed(2) + ' m/s from ' + Math.round(dir) + '°';
 }
 
+// Firmware S10: YGC-CSM air data. null = channel not fitted on the sensor. Pressure is STATION pressure.
+function airText(a) {
+  if (!a) return null;
+  const f = (v, u, d = 1) => v == null ? '—' : Number(v).toFixed(d) + u;
+  return f(a.t, ' °C') + ' · ' + f(a.rh, ' %RH') + ' · ' + f(a.p, ' hPa station');
+}
+
 function renderBoard(b, t) {
   const st = b.status && t - b.statusAt < STALE_MS ? b.status : null;
   const hub = b.hub && b.hubSeenAt && t - b.hubSeenAt < STALE_MS ? b.hub : null;
@@ -330,8 +338,13 @@ function renderBoard(b, t) {
   // wind: own Calypso (direct) or as relayed by the Hub
   let w = null;
   if (st && st.cal && st.cal.state === 'streaming' && b.lastWu && t - b.lastWu.t < 3000) w = windText(true, b.lastWu.inst, b.lastWu.dir);
+  const yg = st && st.ygc;                                       // S10: this board's own YGC
+  if (!w && yg && yg.role === 'main') w = windText(yg.live, yg.spd, yg.dir);
   if (!w && hub) w = windText(hub.live && hub.age < 3000, hub.spd, hub.dir);
-  card.append(el('div', 'wind', w || (st && st.cal && st.cal.unit ? 'no wind' : b.role === 'hub' ? '' : 'no wind')));
+  const ygcMain = (yg && yg.role === 'main') || (!st && hub && hub.src === 'ygc');
+  card.append(el('div', 'wind', w ? (ygcMain ? 'YGC · ' : '') + w : (st && ((st.cal && st.cal.unit) || yg) ? 'no wind' : b.role === 'hub' ? '' : 'no wind')));
+  const y2 = yg && yg.role === 'second' ? { live: yg.live, spd: yg.spd, dir: yg.dir } : !st && hub && hub.y2 ? hub.y2 : null;
+  if (y2) card.append(el('div', 'wind2', 'YGC · ' + (windText(y2.live && !(y2.age > 3000), y2.spd, y2.dir) || 'no reading')));
 
   const box = el('div', 'kv');
   if (st) {
@@ -350,7 +363,13 @@ function renderBoard(b, t) {
       kv(box, 'Calypso', c.unit.replace(/^WDOT-/, '') + ' · ' + c.state + (c.batt >= 0 ? ' · ' + c.batt + ' %' : '') + (c.rssi ? ' · ' + c.rssi + ' dBm' : ''),
         c.state === 'streaming' ? 'ok' : c.state === 'LOCKED' ? 'bad' : 'warn');
       kv(box, '', 'frames ' + c.frames + ' · :NA ' + c.na + (c.fw ? ' · fw ' + c.fw : '') + (c.age >= 0 ? ' · last ' + fmtAge(c.age) : ''), 'dim');
-    } else kv(box, 'Calypso', 'none set', 'dim');
+    } else kv(box, 'Calypso', yg ? 'none (the YGC is the main wind)' : 'none set', 'dim');
+    if (yg) {
+      kv(box, 'YGC', (yg.live ? 'live' : yg.has ? 'stale' : 'no reply') + ' · ' + (yg.role === 'main' ? 'main wind' : 'second wind') +
+        (yg.mode === 2 ? ' · TX/RX swapped' : '') + (yg.age >= 0 ? ' · last ' + fmtAge(yg.age) : ''), yg.live ? 'ok' : 'warn');
+      kv(box, '', 'ok ' + yg.ok + ' · timeouts ' + yg.to + ' · CRC ' + yg.crc + ' · other ' + yg.err + (yg.last && yg.last !== 'ok' ? ' · last error ' + yg.last : ''), yg.crc || yg.err ? 'warn' : 'dim');
+      if (yg.has) kv(box, 'Air', airText(yg));
+    }
     const l = st.lora || {};
     if (l.err) kv(box, 'LoRa', 'radio error ' + l.err, 'bad');
     else if (st.role === 'remote') {
@@ -367,7 +386,10 @@ function renderBoard(b, t) {
     }
   } else if (hub) {
     kv(box, 'GPS', (hub.gps ? 'fix' : 'no fix') + (hub.v >= 3 ? ' · ' + hub.sats + ' sats' : '') + ' · ' + (hub.slot ? 'slotted' : 'free-run'), hub.slot ? 'ok' : 'warn');
-    kv(box, 'Calypso', hub.cal + (hub.cbatt >= 0 ? ' · ' + hub.cbatt + ' %' : ''), hub.cal === 'streaming' ? 'ok' : 'warn');
+    if (hub.src === 'ygc') kv(box, 'YGC', 'main wind · ' + (hub.live ? 'live' : 'no reading'), hub.live ? 'ok' : 'warn');
+    else kv(box, 'Calypso', hub.cal + (hub.cbatt >= 0 ? ' · ' + hub.cbatt + ' %' : ''), hub.cal === 'streaming' ? 'ok' : 'warn');
+    if (hub.y2) kv(box, 'YGC', 'second wind · ' + (hub.y2.live ? 'live' : 'no reading') + ' · ' + fmtAge(hub.y2.age || 0), hub.y2.live ? 'ok' : 'warn');
+    if (hub.air) kv(box, 'Air', airText(hub.air) + ' · ' + fmtAge((hub.air.age || 0) * 1000), hub.air.age > 30 ? 'warn' : '');
   }
   if (hub) {
     const rs = relayStats(t).get(hub.st);
@@ -481,12 +503,12 @@ function summary(l) {
   const o = l.obj;
   if (!o || $('fRaw').checked) return l.text;
   switch (l.ev) {
-    case 'wind': return (o.via ? '↪ RELAYED via S' + o.via + ' (+' + o.age + ' ms) · ' : '') + 'S' + o.st + ' ' + o.id + ' seq ' + o.seq + ' · ' + (o.live ? (o.spd < CALM ? 'calm' : o.spd.toFixed(2) + ' m/s ' + Math.round(o.dir) + '°') : 'no wind (' + o.cal + ')') + ' · ' + (o.via ? 'S' + o.via + ' heard it at ' + Math.round(o.rssi) + ' dBm' : Math.round(o.rssi) + ' dBm SNR ' + o.snr) + ' · ' + (o.slot ? 'slot' : 'free') + (o.bv ? ' · ' + (o.bv / 1000).toFixed(2) + ' V' : '') + ' · lost ' + o.lost + (o.rxPps !== undefined ? ' · PPS+' + o.rxPps + ' ms' : '') + (validPos(o.lat, o.lon) ? ' · pos ' + o.lat.toFixed(6) + ', ' + o.lon.toFixed(6) : '');
-    case 'tx': return 'TX seq ' + o.seq + (o.ok ? ' ok' : ' FAILED') + ' · ' + o.airMs + ' ms · ' + (o.slot ? 'slot' : 'free') + (o.live ? '' : ' · no wind') + (o.len > 18 ? ' · + position' : '') + (o.ppsOff !== undefined ? ' · PPS+' + o.ppsOff + ' ms (late ' + o.late + ')' : '') + (Array.isArray(o.rel) && o.rel.length ? ' · ↪ CARRIED ' + o.rel.map(r => 'S' + r[0] + '#' + r[1] + ' (+' + r[2] + ' ms)').join(', ') : '');
+    case 'wind': return (o.via ? '↪ RELAYED via S' + o.via + ' (+' + o.age + ' ms) · ' : '') + 'S' + o.st + ' ' + o.id + ' seq ' + o.seq + ' · ' + (o.live ? (o.spd < CALM ? 'calm' : o.spd.toFixed(2) + ' m/s ' + Math.round(o.dir) + '°') : 'no wind (' + o.cal + ')') + ' · ' + (o.via ? 'S' + o.via + ' heard it at ' + Math.round(o.rssi) + ' dBm' : Math.round(o.rssi) + ' dBm SNR ' + o.snr) + ' · ' + (o.slot ? 'slot' : 'free') + (o.bv ? ' · ' + (o.bv / 1000).toFixed(2) + ' V' : '') + ' · lost ' + o.lost + (o.rxPps !== undefined ? ' · PPS+' + o.rxPps + ' ms' : '') + (validPos(o.lat, o.lon) ? ' · pos ' + o.lat.toFixed(6) + ', ' + o.lon.toFixed(6) : '') + (o.src === 'ygc' ? ' · YGC main' : '') + (o.y2 ? ' · YGC ' + (windText(o.y2.live, o.y2.spd, o.y2.dir) || 'no reading') : '') + (o.air ? ' · air ' + airText(o.air) : '');
+    case 'tx': return 'TX seq ' + o.seq + (o.ok ? ' ok' : ' FAILED') + ' · ' + o.airMs + ' ms · ' + (o.slot ? 'slot' : 'free') + (o.live ? '' : ' · no wind') + (o.len >= 26 && !o.air && !(Array.isArray(o.rel) && o.rel.length) ? ' · + position' : '') + (o.ppsOff !== undefined ? ' · PPS+' + o.ppsOff + ' ms (late ' + o.late + ')' : '') + (Array.isArray(o.rel) && o.rel.length ? ' · ↪ CARRIED ' + o.rel.map(r => 'S' + r[0] + '#' + r[1] + ' (+' + r[2] + ' ms)').join(', ') : '') + (o.src === 'ygc' ? ' · YGC main' : '') + (o.y2 ? ' · + YGC wind' : '') + (o.air ? ' · + air' : '');
     case 'wu': return 'Calypso ' + o.inst + ' m/s from ' + o.dir + '°';
     case 'cal': return 'Calypso ' + o.unit + ' → ' + o.state;
     case 'cal_err': case 'cal_note': return 'Calypso: ' + o.msg;
-    case 'boot': return 'BOOT ' + o.fw + ' · ' + o.role + (o.role === 'remote' ? ' S' + o.station : '') + ' · reset: ' + (RESET[o.reset] || o.reset) + ' · charge settings ' + (o.charge ? 'applied' : 'NOT applied') + ' · Calypso ' + (o.cal || 'none');
+    case 'boot': return 'BOOT ' + o.fw + ' · ' + o.role + (o.role === 'remote' ? ' S' + o.station : '') + ' · reset: ' + (RESET[o.reset] || o.reset) + ' · charge settings ' + (o.charge ? 'applied' : 'NOT applied') + ' · Calypso ' + (o.cal || 'none') + (o.ygc ? ' · YGC' + (o.ygc === 2 ? ' (TX/RX swapped)' : '') : '');
     case 'radio': return 'LoRa radio ' + (o.status === 0 ? 'OK' : 'ERROR ' + o.status) + ' · ' + o.freq + ' MHz SF' + o.sf + (o.dbm !== undefined ? ' · ' + o.dbm + ' dBm' : '');
     case 'log': return o.tag + ': ' + o.msg;
     case 'power_key': return o.state === 'hold' ? 'PWR held: powering off unless released' : 'PWR released: power-off cancelled';
@@ -754,10 +776,10 @@ function saveLog() {
   const head = 'SEN POC Console ' + VERSION + ' · ' + new Date().toISOString() + '\n' + navigator.userAgent + '\nSources: ' + S.sources.map(s => s.label + (s.boardId ? '=' + s.boardId : '')).join(', ') + '\n\n';
   download('sen-poc-log-' + stamp() + '.txt', head + S.logs.map(l => new Date(l.t).toISOString() + '\t' + l.src + '\t' + l.id + '\t' + l.text).join('\n') + '\n', 'text/plain');
 }
-const CSV_COLS = ['pc_time_utc', 'station', 'board_id', 'seq', 'hub_ms', 'live', 'speed_ms', 'dir_from_deg', 'calypso', 'calypso_batt_pct', 'rssi_dbm', 'snr_db', 'gps_fix', 'slotted', 'lost', 'packet_v', 'board_batt_mv', 'gps_sats', 'usb', 'charging', 'lat', 'lon', 'via', 'relay_age_ms'];
+const CSV_COLS = ['pc_time_utc', 'station', 'board_id', 'seq', 'hub_ms', 'live', 'speed_ms', 'dir_from_deg', 'calypso', 'calypso_batt_pct', 'rssi_dbm', 'snr_db', 'gps_fix', 'slotted', 'lost', 'packet_v', 'board_batt_mv', 'gps_sats', 'usb', 'charging', 'lat', 'lon', 'via', 'relay_age_ms', 'wind_source', 'ygc_live', 'ygc_speed_ms', 'ygc_dir_from_deg', 'air_temp_c', 'air_rh_pct', 'air_station_p_hpa'];
 function csvCell(v) { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
 function saveCsv() {
-  const rows = S.wind.map(w => [new Date(w.t).toISOString(), w.st, w.id, w.seq, w.hubMs, w.live ? 1 : 0, w.spd, w.dir, w.cal, w.batt, w.rssi, w.snr, w.gps ? 1 : 0, w.slot ? 1 : 0, w.lost, w.v, w.bv, w.sats, w.usb ? 1 : 0, w.chg ? 1 : 0, validPos(w.lat, w.lon) ? w.lat.toFixed(7) : '', validPos(w.lat, w.lon) ? w.lon.toFixed(7) : '', w.via || '', w.via ? w.age : ''].map(csvCell).join(','));
+  const rows = S.wind.map(w => [new Date(w.t).toISOString(), w.st, w.id, w.seq, w.hubMs, w.live ? 1 : 0, w.spd, w.dir, w.cal, w.batt, w.rssi, w.snr, w.gps ? 1 : 0, w.slot ? 1 : 0, w.lost, w.v, w.bv, w.sats, w.usb ? 1 : 0, w.chg ? 1 : 0, validPos(w.lat, w.lon) ? w.lat.toFixed(7) : '', validPos(w.lat, w.lon) ? w.lon.toFixed(7) : '', w.via || '', w.via ? w.age : '', w.src === 'ygc' ? 'ygc' : 'calypso', w.y2 ? (w.y2.live ? 1 : 0) : '', w.y2 && w.y2.live ? w.y2.spd : '', w.y2 && w.y2.live ? w.y2.dir : '', w.air ? w.air.t : '', w.air ? w.air.rh : '', w.air ? w.air.p : ''].map(csvCell).join(','));
   download('sen-poc-wind-' + stamp() + '.csv', CSV_COLS.join(',') + '\n' + rows.join('\n') + '\n', 'text/csv');
 }
 

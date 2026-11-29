@@ -1,4 +1,4 @@
-// SEN POC Console V1.2.0 (LAB-06 POC debug console). Real-DOM (jsdom) test with a simulated Hub on USB (Web Serial)
+// SEN POC Console V1.3.0 (LAB-06 POC debug console). Real-DOM (jsdom) test with a simulated Hub on USB (Web Serial)
 // and simulated Remotes on Bluetooth (debug service), fed with lines generated from firmware S5-0.6.0's own
 // dbgf()/snprintf format strings (fixtures/poc-lines.json, generator: SEN-Wind-POC test/console/gen.py).
 // Checks: line reassembly across arbitrary chunk boundaries (USB reads and 20-byte notifications), board cards from
@@ -66,7 +66,7 @@ const cards=()=>[...d.querySelectorAll('#boards .card')];
 const card=id=>cards().find(c=>c.querySelector('.name').textContent.endsWith('· '+id));
 const val=(c,k)=>{if(!c)return null;const ks=[...c.querySelectorAll('.kv .k')];const i=ks.findIndex(x=>x.textContent===k);return i<0?null:ks[i].nextElementSibling;};
 await sleep(100);
-chk('version shown in title and header',d.title.includes('V1.2.0')&&$('ver').textContent==='V1.2.0');
+chk('version shown in title and header',d.title.includes('V1.3.0')&&$('ver').textContent==='V1.3.0');
 chk('USB and Bluetooth buttons enabled when the browser has both',!$('btnUsb').disabled&&!$('btnBt').disabled&&$('caps').textContent==='');
 
 // ---- Hub on USB ----
@@ -167,13 +167,13 @@ chk('runaway line without newline flushed as raw',w.__poc.S.logs.some(l=>l.text.
 click($('btnSaveCsv'));await sleep(20);
 const csv=await w.downloads[w.downloads.length-1].text();
 const lines=csv.trim().split('\n');
-chk('CSV header',lines[0]==='pc_time_utc,station,board_id,seq,hub_ms,live,speed_ms,dir_from_deg,calypso,calypso_batt_pct,rssi_dbm,snr_db,gps_fix,slotted,lost,packet_v,board_batt_mv,gps_sats,usb,charging,lat,lon,via,relay_age_ms');
+chk('CSV header',lines[0]==='pc_time_utc,station,board_id,seq,hub_ms,live,speed_ms,dir_from_deg,calypso,calypso_batt_pct,rssi_dbm,snr_db,gps_fix,slotted,lost,packet_v,board_batt_mv,gps_sats,usb,charging,lat,lon,via,relay_age_ms,wind_source,ygc_live,ygc_speed_ms,ygc_dir_from_deg,air_temp_c,air_rh_pct,air_station_p_hpa');   // V1.3.0 adds the last 7
 chk('CSV: one row per wind packet (240)',lines.length===241,String(lines.length-1));
-chk('CSV row content',lines[1].split(',').slice(1).join(',')==='1,200A,322,1651966,1,1.1,136,streaming,100,-24,12,1,1,145,3,3920,9,0,0,,,,');   // direct: via / age empty
+chk('CSV row content',lines[1].split(',').slice(1).join(',')==='1,200A,322,1651966,1,1.1,136,streaming,100,-24,12,1,1,145,3,3920,9,0,0,,,,,calypso,,,,,,');   // direct: via / age empty; no YGC
 chk('CSV file name',/^sen-poc-wind-.*\.csv$/.test(w.lastDownload));
 click($('btnSaveLog'));await sleep(20);
 const log=await w.downloads[w.downloads.length-1].text();
-chk('log export: header, sources, every line with source and board',log.startsWith('SEN POC Console V1.2.0')&&log.includes('USB1=F009')&&log.includes('\tBT SEN-POC-68FE\t68FE\t{"ev":"boot"'));
+chk('log export: header, sources, every line with source and board',log.startsWith('SEN POC Console V1.3.0')&&log.includes('USB1=F009')&&log.includes('\tBT SEN-POC-68FE\t68FE\t{"ev":"boot"'));
 
 // ---- stale + disconnect / reconnect ----
 const realNow=w.Date.now;w.Date.now=()=>realNow()+12000;w.__poc.render();
@@ -300,6 +300,42 @@ chk('board without debug service: tells you to flash S5',w.__poc.S.logs.some(l=>
  const head=csv.split('\n')[0].split(','),vi=head.indexOf('via'),ai=head.indexOf('relay_age_ms');
  const relLine=csv.split('\n').find(l=>l.split(',')[vi]==='2');
  chk('CSV: via + relay_age_ms columns filled for relayed readings',vi>0&&ai===vi+1&&relLine&&Number(relLine.split(',')[ai])>=60,head.slice(-3).join(','));
+}
+
+// ---- V1.3.0: YGC-CSM next to / instead of the Calypso (firmware S10) ----
+{const P=w.__poc,hs=P.addSource('usb'),ds=P.addSource('bt'),ys=P.addSource('bt'),T=Date.now();
+ P.handleLine(ds,FX.s10Boot,T-60);
+ P.handleLine(ds,FX.s10RemoteDual,T-50);
+ P.handleLine(ys,FX.s10RemoteYgcOnly,T-45);
+ P.handleLine(ds,FX.s10TxDual,T-40);
+ P.handleLine(hs,FX.s10HubStatus,T-30);
+ P.handleLine(hs,FX.s10WindDual,T-20);
+ P.handleLine(hs,FX.s10WindYgcMain,T-10);
+ P.render();
+ const cs=[...d.querySelectorAll('.card')].map(c=>c.textContent);
+ const c4=cs.find(c=>c.startsWith('S4 · 1A2B')),c3=cs.find(c=>c.startsWith('S3 · 3C4D'));
+ chk('dual board card: Calypso wind first, YGC second wind under it',c4&&c4.includes('YGC · 3.42 m/s from 264°')&&/Calypso/.test(c4),c4&&c4.slice(0,160));
+ chk('dual board card: YGC link health and role "second wind"',c4&&c4.includes('YGClive · second wind')&&c4.includes('ok 4812 · timeouts 3 · CRC 1 · other 0'),c4&&c4.slice(0,400));
+ chk('dual board card: air data with station pressure',c4&&c4.includes('Air-19.5 °C · 45.2 %RH · 978.4 hPa station'));
+ chk('YGC-only card: main wind labelled YGC, Calypso "none (the YGC is the main wind)"',c3&&c3.includes('YGC · 2.10 m/s from 95°')&&c3.includes('none (the YGC is the main wind)'),c3&&c3.slice(0,200));
+ chk('YGC-only card: swapped wires, last error, humidity not fitted shown as —',c3&&c3.includes('TX/RX swapped')&&c3.includes('last error wrong byte count')&&c3.includes('8.7 °C · — · 974.6 hPa station'),c3&&c3.slice(0,500));
+ $('fNoisy').checked=true;P.renderLog(true);const lt=$('log').textContent;
+ chk('log: Hub wind line shows the YGC second wind and air',lt.includes('YGC 3.42 m/s from 264°')&&lt.includes('air -19.5 °C · 45.2 %RH · 978.4 hPa station'));
+ chk('log: YGC-main wind marked',lt.includes('S3 3C4D seq 77')&&lt.includes('· YGC main'));
+ chk('log: TX of a dual board: + YGC wind + air, not mistaken for a position',lt.includes('+ YGC wind · + air')&&!/TX seq 305[^\n]*\+ position/.test(lt));
+ chk('log: boot line names the YGC',lt.includes('Calypso WDOT-B1F9A6 · YGC'));
+ // Hub-only view of the S4 card (no direct status): y2 + air rows from the Hub's station table
+ const b4=P.S.boards.get('1A2B');b4.status=null;b4.statusAt=0;P.render();
+ const c4h=[...d.querySelectorAll('.card')].map(c=>c.textContent).find(c=>c.startsWith('S4 · 1A2B'));
+ chk('S4 from the Hub only: second wind and air rows',c4h&&c4h.includes('YGCsecond wind · live')&&c4h.includes('Air-19.5 °C · 45.2 %RH · 978.4 hPa station · 4 s'),c4h&&c4h.slice(0,400));
+ click($('btnSaveCsv'));await sleep(20);const csv=await w.downloads[w.downloads.length-1].text();
+ const lines=csv.trim().split('\n'),head=lines[0].split(',');
+ const col=n=>head.indexOf(n);
+ const l4=lines.find(l=>l.split(',')[col('board_id')]==='1A2B'&&l.split(',')[col('seq')]==='305').split(',');
+ const l3=lines.find(l=>l.split(',')[col('board_id')]==='3C4D').split(',');
+ chk('CSV: YGC + air columns',['wind_source','ygc_live','ygc_speed_ms','ygc_dir_from_deg','air_temp_c','air_rh_pct','air_station_p_hpa'].every(n=>col(n)>0));
+ chk('CSV: dual row = calypso source, YGC 3.42 / 264, air -19.5 / 45.2 / 978.4',l4[col('wind_source')]==='calypso'&&l4[col('ygc_speed_ms')]==='3.42'&&l4[col('ygc_dir_from_deg')]==='264'&&l4[col('air_temp_c')]==='-19.5'&&l4[col('air_rh_pct')]==='45.2'&&l4[col('air_station_p_hpa')]==='978.4',l4.slice(-7).join(','));
+ chk('CSV: YGC-main row = ygc source, empty second-wind cells, empty humidity (not fitted)',l3[col('wind_source')]==='ygc'&&l3[col('ygc_speed_ms')]===''&&l3[col('air_rh_pct')]===''&&l3[col('air_temp_c')]==='8.7',l3.slice(-7).join(','));
 }
 
 // ---- clear ----
