@@ -1,6 +1,37 @@
-# SEN BLE Probe — changelog
+# SEN Test Bench (former SEN BLE Probe) — changelog
 
-`index.html` is always the current probe; each version is kept alongside it for rollback.
+`index.html` is always the current app; each version is kept alongside it for rollback.
+
+## Test Bench V2.0.0 — 2026-11-30 (replaces Probe V1.9.0 and POC Console V1.3.0)
+One app for testing, debugging and troubleshooting. Major version: two apps merged into one page.
+- **Probe + POC Console in one page.** All Probe tabs are unchanged. The POC Console is the new **Boards** tab,
+  with the same code in its own scope (element ids prefixed `pc-`, styles scoped to the tab). Its system lines
+  (connect, disconnect, errors) also appear in the **Log** tab. `POC_Console.html` stays as it was, for rollback and the Mac launcher.
+- **Command tab (new).** Send text or hex to anything connected: SEN boards on USB (one line on the serial port
+  the Boards tab opened) and any writable BLE characteristic. Nothing is sent without the Send button *and* the
+  "Allow writes" tick; the tick clears whenever the target changes. Line ending per target (USB `\n`, Calypso
+  `\r\r`, unknown devices none). Per-target log (what was sent + replies), Clear view, last 10 commands kept
+  (`sen_lab_cmdhist`, Lab namespace). The board firmware does not take commands yet: board commands come with a later firmware.
+  The per-device Manual write shares the same encoder (`cmdBytes`).
+- **Flash tab (new), replaces the esptool-js web page and `flash-all.sh`.** esptool-js 0.7.1 (Espressif,
+  Apache-2.0) is built into the file and works offline (see THIRD-PARTY-NOTICES.md). Same rules as `flash-all.sh`:
+  `…@0x10000.bin` = app update, settings kept; any other `.bin` = full image at 0x0, settings erased, only after
+  an explicit tick. Address can be overridden. Boards are flashed one after another at 921600 baud (460800 or 115200 selectable).
+  The image's chip id must match the board (an ESP32-C3 board is refused before anything is written). Each write is
+  verified with the chip's MD5 against the file. Afterwards the board is restarted the way esptool 4.8.1 does it
+  for USB boards (RTS 200 ms, DTR off). A board open in Boards is released first and opened again afterwards
+  (option). Flash log saved as .txt. Needs Chrome or Edge on a computer: Android only gets USB serial with Android 17.
+- **Shell:** title / manifest "SEN Test Bench" (short name "SEN Bench"; same install id, so the installed Probe
+  app updates in place); 8 tabs (Devices, Boards, Command, Flash, Capture, Lane, Log, Data), labels at 9 px on
+  the outer screen so all fit; fold layout: Boards / Command / Flash full width with ◧ Log.
+- Tests: new `benchtest.js` 28/28 (merge + Command) and `flashtest.js` 35/35. flashtest runs the real built-in
+  esptool-js against simulated ESP32-S3 boards written from the serial-protocol spec: SLIP, ROM + stub,
+  USB-JTAG reset model, zlib-inflated writes into an 8 MB flash, MD5. It uses the real S10-0.11.0 images: the
+  update is byte-exact at 0x10000 with NVS and bootloader untouched, the full 8 MB image is byte-exact, and a
+  corrupted write, a wrong chip and a dead board each fail on their own. `pocconsoletest.js` now runs on
+  `index.html` (123/123) and still passes on `POC_Console.html`. All other suites unchanged and green.
+  Chromium at 412 / 780 px: every tab plus a filled Boards tab, no sideways scroll, no errors.
+
 
 ## POC Console V1.3.0 — 2026-11-29 (Probe unchanged at V1.9.0)
 For firmware S10 (YGC-CSM sensor, alone or next to the Calypso on the same board). Older firmware reads as before.

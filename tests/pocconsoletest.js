@@ -5,9 +5,13 @@
 // direct status and from the Hub's station table, battery / LOW / charging / charge-settings flags, S4 (packet v2)
 // stations, Calypso and LoRa state, last boot reason and last error, slot timing (drift in ppm, phase gap), log
 // filters, stale boards, disconnect / reconnect, CSV and log export, hostile text, zero writes, no HTML sinks.
-// Usage: node pocconsoletest.js <POC_Console.html>   (needs jsdom)
+// Usage: node pocconsoletest.js <index.html | POC_Console.html>   (needs jsdom)
+// Test Bench V2.0.0+: the console is the Boards tab of index.html, its element ids carry a pc- prefix; the checks are the same.
 const {JSDOM}=require('jsdom'),fs=require('fs'),path=require('path');
-const FILE=process.argv[2]||'../POC_Console.html';
+const FILE=process.argv[2]||'../index.html';
+const BENCH=/<title>SEN Test Bench/.test(fs.readFileSync(FILE,'utf8')),P=BENCH?'pc-':'';
+const CONSOLE_IDS=['ver','btnUsb','btnBt','btnSaveLog','btnSaveCsv','btnClear','sources','caps','boards','relayNote','relayTable','btnMap','btnFit','posNote','posTable','posPairs','posPlot','posMap','timing','fBoard','fErr','fStatus','fNoisy','fRelay','fRaw','fText','fPause','logCount','log'];
+const rw=s=>P?s.replace(/#([A-Za-z]\w*)/g,(m,id)=>CONSOLE_IDS.includes(id)?'#'+P+id:m):s;
 const FX=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures','poc-lines.json'),'utf8'));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let pass=0,fail=0;
@@ -54,19 +58,21 @@ function mkDom(withApis){
     w.downloads=[];w.URL.createObjectURL=b=>{w.downloads.push(b);return 'blob:x';};w.URL.revokeObjectURL=()=>{};
     w.HTMLAnchorElement.prototype.click=function(){w.lastDownload=this.download;};
     w.errs=[];w.addEventListener('error',e=>w.errs.push(e.message));}});
-  return {dom,w:dom.window,d:dom.window.document,ports,bts,opts};
+  const d=dom.window.document;
+  if(P){const qa=d.querySelectorAll.bind(d),q1=d.querySelector.bind(d);d.querySelectorAll=s=>qa(rw(s));d.querySelector=s=>q1(rw(s));}
+  return {dom,w:dom.window,d,ports,bts,opts};
 }
 
 (async()=>{
 console.log('=== SEN POC CONSOLE TEST: '+FILE+' ===');
 const src=fs.readFileSync(FILE,'utf8');
 const {w,d,ports,bts,opts}=mkDom(true);
-const $=id=>d.getElementById(id),click=e=>e.dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
+const $=id=>d.getElementById(P+id),click=e=>e.dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
 const cards=()=>[...d.querySelectorAll('#boards .card')];
 const card=id=>cards().find(c=>c.querySelector('.name').textContent.endsWith('· '+id));
 const val=(c,k)=>{if(!c)return null;const ks=[...c.querySelectorAll('.kv .k')];const i=ks.findIndex(x=>x.textContent===k);return i<0?null:ks[i].nextElementSibling;};
 await sleep(100);
-chk('version shown in title and header',d.title.includes('V1.3.0')&&$('ver').textContent==='V1.3.0');
+chk('version shown in title and header',BENCH?/^SEN Test Bench V\d+\.\d+\.\d+$/.test(d.title)&&w.__poc.VERSION===d.title.slice(15)&&d.querySelector('h1').textContent.includes(w.__poc.VERSION):d.title.includes('V1.3.0')&&$('ver').textContent==='V1.3.0');
 chk('USB and Bluetooth buttons enabled when the browser has both',!$('btnUsb').disabled&&!$('btnBt').disabled&&$('caps').textContent==='');
 
 // ---- Hub on USB ----
@@ -173,7 +179,7 @@ chk('CSV row content',lines[1].split(',').slice(1).join(',')==='1,200A,322,16519
 chk('CSV file name',/^sen-poc-wind-.*\.csv$/.test(w.lastDownload));
 click($('btnSaveLog'));await sleep(20);
 const log=await w.downloads[w.downloads.length-1].text();
-chk('log export: header, sources, every line with source and board',log.startsWith('SEN POC Console V1.3.0')&&log.includes('USB1=F009')&&log.includes('\tBT SEN-POC-68FE\t68FE\t{"ev":"boot"'));
+chk('log export: header, sources, every line with source and board',log.startsWith(BENCH?'SEN Test Bench '+w.__poc.VERSION+' · Boards':'SEN POC Console V1.3.0')&&log.includes('USB1=F009')&&log.includes('\tBT SEN-POC-68FE\t68FE\t{"ev":"boot"'));
 
 // ---- stale + disconnect / reconnect ----
 const realNow=w.Date.now;w.Date.now=()=>realNow()+12000;w.__poc.render();
@@ -344,13 +350,13 @@ chk('clear empties boards, log, timing and positions',w.__poc.S.logs.length===0&
 
 // ---- safety ----
 chk('zero writes to any board (USB writable never touched, no BT writes)',hub.writes===0&&r1.writes===0&&r2.writes===0);
-const code=src.slice(src.indexOf('<script>'));
+const code=src.slice(src.indexOf('<script>')).replace(BENCH?/\/\*[\s\S]*?\*\//g:/$^/,'');   // Test Bench: the Probe part names innerHTML in a comment
 chk('no HTML sinks (innerHTML / outerHTML / insertAdjacentHTML / document.write / eval)',!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function/.test(code));
 chk('no page errors',w.errs.length===0,w.errs.join(' | '));
 
 // ---- browser without the APIs ----
 const b2=mkDom(false);await sleep(50);
-chk('no Web Serial / Bluetooth: buttons off, reason shown',b2.d.getElementById('btnUsb').disabled&&b2.d.getElementById('btnBt').disabled&&/Chrome or Edge/.test(b2.d.getElementById('caps').textContent));
+chk('no Web Serial / Bluetooth: buttons off, reason shown',b2.d.getElementById(P+'btnUsb').disabled&&b2.d.getElementById(P+'btnBt').disabled&&/Chrome or Edge/.test(b2.d.getElementById(P+'caps').textContent));
 
 console.log('\nPASS '+pass+' / FAIL '+fail);
 process.exit(fail?1:0);

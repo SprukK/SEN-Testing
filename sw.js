@@ -1,9 +1,9 @@
-/* SEN BLE Probe service worker.
+/* SEN Test Bench service worker (was SEN BLE Probe; cache name prefix kept so old caches are cleaned up).
    HTML: network-first (a fresh deploy is picked up on the next launch when online; cached copy offline).
    Everything else in CORE: cache-first.
    Separate cache name from the calculator (sen-ballistics-*), so the two apps never touch each other's caches.
    RELEASE: bump CACHE together with every index.html change. */
-const CACHE = 'sen-ble-probe-v1.9.0';
+const CACHE = 'sen-ble-probe-v2.0.0';
 const CORE = ['./', './index.html', './manifest.json', './probe-icon-192.png', './probe-icon-512.png'];
 
 self.addEventListener('install', e => {

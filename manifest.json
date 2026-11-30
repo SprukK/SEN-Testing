@@ -1,8 +1,8 @@
 {
   "id": "/sen-ble-probe-sprukk/",
-  "name": "SEN BLE Probe",
-  "short_name": "SEN Probe",
-  "description": "Multi-device BLE diagnostic for the SEN platform: Calypso wind meters, FX chronographs, unknown devices.",
+  "name": "SEN Test Bench",
+  "short_name": "SEN Bench",
+  "description": "Testing, debugging and troubleshooting for the SEN platform: BLE devices, SEN boards over USB / Bluetooth, commands, ESP32 flashing.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
