@@ -10,7 +10,7 @@
 const {JSDOM}=require('jsdom'),fs=require('fs'),path=require('path');
 const FILE=process.argv[2]||'../index.html';
 const BENCH=/<title>SEN Test Bench/.test(fs.readFileSync(FILE,'utf8')),P=BENCH?'pc-':'';
-const CONSOLE_IDS=['ver','btnUsb','btnBt','btnSaveLog','btnSaveCsv','btnClear','sources','caps','boards','relayNote','relayTable','btnMap','btnFit','posNote','posTable','posPairs','posPlot','posMap','timing','fBoard','fErr','fStatus','fNoisy','fRelay','fRaw','fText','fPause','logCount','log'];
+const CONSOLE_IDS=['ver','btnUsb','btnBt','btnSaveLog','btnSaveCsv','btnClear','sources','caps','boards','relayNote','relayTable','btnMap','btnFit','posNote','posTable','posPairs','posPlot','posMap','timing','fBoard','fBoards','fErr','fStatus','fNoisy','fRelay','fRaw','fText','fPause','logCount','log'];
 const rw=s=>P?s.replace(/#([A-Za-z]\w*)/g,(m,id)=>CONSOLE_IDS.includes(id)?'#'+P+id:m):s;
 const FX=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures','poc-lines.json'),'utf8'));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -152,9 +152,32 @@ chk('readable summaries (Calypso, boot, wind)',logTxt().includes('Calypso WDOT-E
 $('fErr').checked=true;$('fErr').dispatchEvent(new w.Event('input'));
 const errRows=[...d.querySelectorAll('#log .ln')];
 chk('errors only: every row is an error or warning',errRows.length>0&&errRows.every(r=>r.classList.contains('err')||r.classList.contains('wrn')));
-$('fErr').checked=false;$('fBoard').value='68FE';$('fBoard').dispatchEvent(new w.Event('input'));
-chk('board filter: only 68FE lines',[...d.querySelectorAll('#log .ln .s')].every(s=>s.textContent.trim()==='68FE'));
-$('fBoard').value='';$('fNoisy').checked=false;$('fNoisy').dispatchEvent(new w.Event('input'));
+$('fErr').checked=false;$('fErr').dispatchEvent(new w.Event('input'));
+if(!BENCH){$('fBoard').value='68FE';$('fBoard').dispatchEvent(new w.Event('input'));chk('board filter: only 68FE lines',[...d.querySelectorAll('#log .ln .s')].every(s=>s.textContent.trim()==='68FE'));$('fBoard').value='';}else{   // POC_Console.html keeps its V1.3.0 dropdown
+// board filter (Test Bench V2.1.0): chips, several boards at once; a line matches the board it came from OR is about
+const chipB=id=>d.querySelector('#fBoards button.fb[data-id="'+id+'"]'),rowsB=()=>[...d.querySelectorAll('#log .ln')].map(r=>({s:r.querySelector('.s').textContent.trim(),t:r.textContent}));
+const allRows=rowsB().length;
+chk('board chips: All + Hub, S1, S2 (named by role)',!!chipB('')&&chipB('F009').textContent==='HUB F009'&&chipB('200A').textContent==='S1 200A'&&chipB('68FE').textContent==='S2 68FE'&&chipB('').classList.contains('on'));
+click(chipB('68FE'));
+const r68=rowsB();
+chk('S2 only: every line is from S2 or about S2',r68.length>0&&r68.every(r=>r.s==='68FE'||/\bS2\b|68FE/.test(r.t)),r68.length+' rows');
+chk('S2 only: the Hub\'s lines about S2 are shown (V2.0.0 hid them)',r68.some(r=>r.s==='F009'&&/S2 68FE/.test(r.t)));
+chk('S2 only: Hub lines about S1 hidden',!r68.some(r=>/S1 200A seq/.test(r.t)));
+chk('ticked chip marked (on, aria-pressed), All off',chipB('68FE').classList.contains('on')&&chipB('68FE').getAttribute('aria-pressed')==='true'&&!chipB('').classList.contains('on'));
+click(chipB('200A'));
+const r2b=rowsB();
+chk('S1 + S2 together: lines of both, nothing else',r2b.some(r=>r.s==='200A')&&r2b.some(r=>r.s==='68FE')&&r2b.length>r68.length&&r2b.every(r=>r.s==='200A'||r.s==='68FE'||/\bS[12]\b|200A|68FE/.test(r.t)));
+w.__poc.render();
+chk('selection survives a card refresh',chipB('68FE').classList.contains('on')&&chipB('200A').classList.contains('on'));
+click(chipB('68FE'));
+chk('click again un-ticks (S1 only left)',!chipB('68FE').classList.contains('on')&&rowsB().every(r=>r.s==='200A'||/\bS1\b|200A/.test(r.t)));
+const relS1=w.__poc.lineBoards({id:'F009',obj:{ev:'wind',id:'68FE',st:2,via:1}});
+chk('relayed line belongs to the station and to the carrier',relS1.has('68FE')&&relS1.has('200A')&&relS1.has('F009'));
+chk('carried readings (tx rel) belong to the carried station',w.__poc.lineBoards({id:'200A',obj:{ev:'tx',rel:[[2,5,40]]}}).has('68FE'));
+click(chipB(''));
+chk('All boards: back to every line',rowsB().length===allRows&&chipB('').classList.contains('on'));
+}
+$('fNoisy').checked=false;$('fNoisy').dispatchEvent(new w.Event('input'));
 chk('noisy lines (wind/tx/wu) can be hidden',!logTxt().includes('seq 322 ·'));
 $('fNoisy').checked=true;$('fStatus').checked=true;$('fRaw').checked=true;$('fStatus').dispatchEvent(new w.Event('input'));
 chk('status lines + raw JSON on request',logTxt().includes('"ev":"status"'));

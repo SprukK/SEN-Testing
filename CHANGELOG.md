@@ -2,6 +2,20 @@
 
 `index.html` is always the current app; each version is kept alongside it for rollback.
 
+## Test Bench V2.1.0 — 2026-12-05 (Boards log: board filter fixed, several boards at once)
+- **Bug (owner):** picking a board in the Boards log filter did nothing useful. Every line was tagged with the board
+  of the *connection* it came in on, so with only the Hub connected all lines were "Hub": picking S1 / S2 showed
+  nothing of theirs, picking the Hub showed everything.
+- **Fix:** a line matches a board if it came from that board **or is about it**: wind lines the Hub reports for a
+  station, recovered / test-drop lines naming the station, relayed lines (station and carrier) and readings a
+  Remote carries for another station (`lineBoards`).
+- **Several boards at once:** the dropdown is now a row of chips (All boards, HUB …, S1 …, S2 …); tick any
+  number, tap again to untick, "All boards" clears. Kept while cards refresh and new boards appear; reset by
+  Clear. Log and CSV exports still save every line (unfiltered), as before.
+- Tests: pocconsoletest 123 → 133 (10 new board-filter checks; they fail on V2.0.0), still passes on
+  `POC_Console.html` (its V1.3.0 dropdown kept). All other suites unchanged and green (benchmodtest 43/44 known
+  drift). Chromium 412 / 780 clean.
+
 ## Test Bench V2.0.0 — 2026-11-30 (replaces Probe V1.9.0 and POC Console V1.3.0)
 One app for testing, debugging and troubleshooting. Major version: two apps merged into one page.
 - **Probe + POC Console in one page.** All Probe tabs are unchanged. The POC Console is the new **Boards** tab,

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0a0c0f">
-<title>SEN Test Bench V2.0.0</title>
+<title>SEN Test Bench V2.1.0</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="probe-icon-192.png">
 <link rel="apple-touch-icon" href="probe-icon-192.png">
@@ -135,6 +135,9 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 #tab-boards .logbar label{display:flex;gap:4px;align-items:center;color:var(--dim)}
 #tab-boards .logbar select,#tab-boards .logbar input{width:auto;min-height:0;padding:4px 7px;font-size:12px}
 #tab-boards .logbar input[type=checkbox]{padding:0}
+#tab-boards .fboards{flex-basis:100%}
+#tab-boards .fboards .fb{min-height:30px;padding:3px 10px;font-size:11px;border-radius:999px;text-transform:none;letter-spacing:0;background:transparent;color:var(--dim)}
+#tab-boards .fboards .fb.on{color:var(--ink);border-color:var(--acc);background:rgba(90,169,230,.15)}   /* V2.1.0 */
 #pc-log{background:#06080b;border:1px solid var(--line);border-radius:10px;height:420px;overflow:auto;font-size:11px;line-height:1.45;padding:6px 8px}
 #tab-boards .ln{white-space:pre-wrap;word-break:break-all}
 #tab-boards .ln .t{color:#5f6a72}#tab-boards .ln .s{color:var(--acc)}
@@ -150,7 +153,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 </style>
 </head>
 <body>
-<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.0.0</span></h1>
+<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.1.0</span></h1>
 <div class="sub">Testing, debugging and troubleshooting for the SEN platform: BLE devices (former Probe) and SEN boards over USB / Bluetooth (former POC Console). Device profiles: Calypso Mini (wind), FX Pocket Pro (chrono, GATT), FX True Ballistic (radar, GATT), FX Pocket V2/D1 (chrono, broadcast), LabRadar LX (chrono), Element Titan / Helix and AEA BC1500 (rangefinders), Generic (anything else). Chrome on Android or desktop, HTTPS only.</div>
 <div class="strip" id="strip" aria-label="Devices"></div>
 
@@ -228,7 +231,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 
   <h2>Log</h2>
   <div class="logbar">
-    <label>Board <select id="pc-fBoard"><option value="">all</option></select></label>
+    <span class="chips fboards" id="pc-fBoards" title="Tick one or more boards; none = all"><button class="fb on" data-id="">All boards</button></span>
     <label><input type="checkbox" id="pc-fErr"> errors &amp; warnings only</label>
     <label><input type="checkbox" id="pc-fStatus"> status lines</label>
     <label><input type="checkbox" id="pc-fNoisy" checked> wind / tx / Calypso frames</label>
@@ -1968,7 +1971,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 <script>
 (() => {   // ===== Boards (former SEN POC Console V1.3.0), own scope =====
 'use strict';
-const VERSION = 'V2.0.0';   // Test Bench version (Boards = former POC Console V1.3.0)
+const VERSION = 'V2.1.0';   // Test Bench version (Boards = former POC Console V1.3.0)
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
 const HUB_SVC = '5e4e0100-0000-4000-8000-5e4e5e4e0000';
@@ -1994,6 +1997,7 @@ const S = {
   wind: [],             // hub wind events (CSV)
   timing: new Map(),    // station no -> {pts:[{seq,hubMs,slot}], id}
   plan: null,           // last relay plan from the Hub {t, need, plan[]} (S9 beacon)
+  fBoards: new Set(),   // V2.1.0: board ids ticked in the log filter (empty = all)
   srcN: 0, logDirty: true, shown: 0
 };
 
@@ -2266,12 +2270,36 @@ function renderBoards(t) {
   if (!S.boards.size) return;
   const list = [...S.boards.values()].sort((a, b) => (a.role === 'hub' ? -1 : 0) - (b.role === 'hub' ? -1 : 0) || (a.station || 99) - (b.station || 99) || a.id.localeCompare(b.id));
   box.replaceChildren(...list.map(b => renderBoard(b, t)));
-  const sel = $('fBoard'), have = new Set([...sel.options].map(o => o.value));
-  for (const b of list) if (!have.has(b.id)) { const o = el('option', null, b.id); o.value = b.id; sel.append(o); }
-  sel.querySelectorAll('option').forEach(o => {
-    const b = S.boards.get(o.value);
-    if (b) o.textContent = (b.role === 'hub' ? 'HUB ' : b.station ? 'S' + b.station + ' ' : '') + b.id;
-  });
+  renderBoardFilter(list);
+}
+
+// V2.1.0 log board filter: chips, several boards at once; none ticked = all boards.
+function boardName(b) { return (b.role === 'hub' ? 'HUB ' : b.station ? 'S' + b.station + ' ' : '') + b.id; }
+function renderBoardFilter(list) {
+  const box = $('fBoards'), sig = list.map(b => boardName(b)).join() + '|' + [...S.fBoards].join();
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  const chip = (id, label, on) => { const c = el('button', 'fb' + (on ? ' on' : ''), label); c.dataset.id = id; c.setAttribute('aria-pressed', on ? 'true' : 'false'); return c; };
+  box.replaceChildren(chip('', 'All boards', !S.fBoards.size), ...list.map(b => chip(b.id, boardName(b), S.fBoards.has(b.id))));
+}
+function toggleBoardFilter(id) {
+  if (!id) S.fBoards.clear(); else if (S.fBoards.has(id)) S.fBoards.delete(id); else S.fBoards.add(id);
+  renderBoardFilter([...S.boards.values()].sort((a, b) => (a.role === 'hub' ? -1 : 0) - (b.role === 'hub' ? -1 : 0) || (a.station || 99) - (b.station || 99) || a.id.localeCompare(b.id)));
+  renderLog(true);
+}
+// Every board a line is from or about: the connection it came in on, the board it reports (wind lines through
+// the Hub carry the station's id), the station it names (recovered / test drop / relayed) and the relaying board.
+function lineBoards(l) {
+  const ids = new Set(), byStation = st => { for (const b of S.boards.values()) if (b.role !== 'hub' && b.station === st) ids.add(b.id); };
+  if (l.id !== '?') ids.add(l.id);
+  const o = l.obj;
+  if (o) {
+    if (typeof o.id === 'string' && /^[0-9A-F]{4}$/.test(o.id)) ids.add(o.id);
+    if (Number.isInteger(o.st)) byStation(o.st);
+    if (Number.isInteger(o.via) && o.via) byStation(o.via);
+    if (Array.isArray(o.rel)) for (const x of o.rel) if (Array.isArray(x) && Number.isInteger(x[0])) byStation(x[0]);
+  }
+  return ids;
 }
 
 // Arrival phase and rate from consecutive slotted packets: interval / (seq gap) vs 1000 ms of GPS time.
@@ -2342,8 +2370,8 @@ function planText(need, plan) {
 
 function logMatches(l) {
   if ($('fRelay').checked && l.lvl !== 'rel') return false;
-  const f = { board: $('fBoard').value, err: $('fErr').checked, status: $('fStatus').checked, noisy: $('fNoisy').checked, text: $('fText').value.trim().toLowerCase() };
-  if (f.board && l.id !== f.board) return false;
+  const f = { err: $('fErr').checked, status: $('fStatus').checked, noisy: $('fNoisy').checked, text: $('fText').value.trim().toLowerCase() };
+  if (S.fBoards.size) { let hit = false; for (const id of lineBoards(l)) if (S.fBoards.has(id)) { hit = true; break; } if (!hit) return false; }
   if (f.err && l.lvl !== 'err' && l.lvl !== 'wrn') return false;
   if (!f.status && l.ev === 'status') return false;
   if (!f.noisy && NOISY.has(l.ev)) return false;
@@ -2647,11 +2675,12 @@ function init() {
   $('btnSaveCsv').onclick = saveCsv;
   $('btnMap').onclick = showMap;
   $('btnFit').onclick = () => fitMap(positioned(now()));
-  $('btnClear').onclick = () => { S.logs = []; S.wind = []; S.plan = null; S.relayCache = null; $('relayTable').replaceChildren(); $('relayNote').textContent = 'Cleared.'; S.timing.clear(); S.boards.clear(); S.shown = 0; $('boards').replaceChildren(el('div', 'empty', 'Cleared. Waiting for data…')); $('timing').replaceChildren(); $('posTable').replaceChildren(); $('posPairs').textContent = ''; $('posPlot').replaceChildren(); renderLog(true); };
-  for (const id of ['fBoard', 'fErr', 'fStatus', 'fNoisy', 'fRelay', 'fRaw', 'fText', 'fPause']) $(id).addEventListener('input', () => renderLog(true));
+  $('btnClear').onclick = () => { S.logs = []; S.wind = []; S.plan = null; S.relayCache = null; $('relayTable').replaceChildren(); $('relayNote').textContent = 'Cleared.'; S.timing.clear(); S.boards.clear(); S.fBoards.clear(); renderBoardFilter([]); S.shown = 0; $('boards').replaceChildren(el('div', 'empty', 'Cleared. Waiting for data…')); $('timing').replaceChildren(); $('posTable').replaceChildren(); $('posPairs').textContent = ''; $('posPlot').replaceChildren(); renderLog(true); };
+  $('fBoards').addEventListener('click', e => { const c = e.target.closest('button.fb'); if (c) toggleBoardFilter(c.dataset.id); });
+  for (const id of ['fErr', 'fStatus', 'fNoisy', 'fRelay', 'fRaw', 'fText', 'fPause']) $(id).addEventListener('input', () => renderLog(true));
   setInterval(render, 300);
 }
-window.__poc = { S, connectUsb, sysLine, handleLine, relayStats, planText, makeLineReader, addSource, timingStats, render, renderLog, saveCsv, saveLog, VERSION, enu, distBear, validPos, showMap };
+window.__poc = { S, connectUsb, sysLine, handleLine, lineBoards, toggleBoardFilter, relayStats, planText, makeLineReader, addSource, timingStats, render, renderLog, saveCsv, saveLog, VERSION, enu, distBear, validPos, showMap };
 init();
 })();
 </script>
