@@ -2,6 +2,24 @@
 
 `index.html` is always the current app; each version is kept alongside it for rollback.
 
+## Test Bench V2.2.0 — 2026-12-06 (Boards: statistics per sensor)
+- **New Sensors table** in the Boards tab, one row per wind sensor: a board with a Calypso and a YGC gets two rows
+  (e.g. "S1 200A · Calypso B1F9A6" and "S1 200A · YGC"). Columns: role (main / second wind), source, readings in
+  the window (count, rate, gaps > 3 s), now, vector mean speed + direction (as Main CALC-20), lull – gust, speed SD
+  (n−1), steadiness (vector ÷ scalar mean), health.
+- **Health:** Calypso battery, RSSI, :NA, frames; YGC ok / total (success %), timeouts, CRC, other, last error, air
+  (T, RH, station pressure). Through the Hub only wind, Calypso battery and air are sent, so the YGC error counters
+  and Calypso RSSI / :NA need that board on USB or Bluetooth (said in the row).
+- **Sources:** direct readings (Calypso `wu` lines; YGC from the 1 Hz status line, counted only when its ok counter
+  rises) and the Hub's wind packets (main wind + YGC second wind). Direct is used while it is live (< 5 s), then
+  the row falls back to the Hub, so nothing is counted twice.
+- **Calypso vs YGC** on the same board: difference in mean speed (m/s and %) and mean direction over the same
+  window (each relative to its own mark).
+- Window 1 / 5 / 15 min, Reset (only readings after it), Clear empties it. No firmware change.
+- Tests: new `sensortest.js` 24/24 (statistics against an independent calculation incl. a direction wrapping through
+  north, no double counting, fallback to the Hub, gaps, health, comparison, window, Reset, Clear; fails on V2.1.0).
+  All other suites green (benchmodtest 43/44 known drift); Chromium 412 / 780 clean.
+
 ## Test Bench V2.1.0 — 2026-12-05 (Boards log: board filter fixed, several boards at once)
 - **Bug (owner):** picking a board in the Boards log filter did nothing useful. Every line was tagged with the board
   of the *connection* it came in on, so with only the Hub connected all lines were "Hub": picking S1 / S2 showed

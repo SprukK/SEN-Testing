@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0a0c0f">
-<title>SEN Test Bench V2.1.0</title>
+<title>SEN Test Bench V2.2.0</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="probe-icon-192.png">
 <link rel="apple-touch-icon" href="probe-icon-192.png">
@@ -136,6 +136,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 #tab-boards .logbar select,#tab-boards .logbar input{width:auto;min-height:0;padding:4px 7px;font-size:12px}
 #tab-boards .logbar input[type=checkbox]{padding:0}
 #tab-boards .fboards{flex-basis:100%}
+#tab-boards .posbar select{width:auto;min-height:0;padding:4px 7px;font-size:12px}
 #tab-boards .fboards .fb{min-height:30px;padding:3px 10px;font-size:11px;border-radius:999px;text-transform:none;letter-spacing:0;background:transparent;color:var(--dim)}
 #tab-boards .fboards .fb.on{color:var(--ink);border-color:var(--acc);background:rgba(90,169,230,.15)}   /* V2.1.0 */
 #pc-log{background:#06080b;border:1px solid var(--line);border-radius:10px;height:420px;overflow:auto;font-size:11px;line-height:1.45;padding:6px 8px}
@@ -153,7 +154,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 </style>
 </head>
 <body>
-<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.1.0</span></h1>
+<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.2.0</span></h1>
 <div class="sub">Testing, debugging and troubleshooting for the SEN platform: BLE devices (former Probe) and SEN boards over USB / Bluetooth (former POC Console). Device profiles: Calypso Mini (wind), FX Pocket Pro (chrono, GATT), FX True Ballistic (radar, GATT), FX Pocket V2/D1 (chrono, broadcast), LabRadar LX (chrono), Element Titan / Helix and AEA BC1500 (rangefinders), Generic (anything else). Chrome on Android or desktop, HTTPS only.</div>
 <div class="strip" id="strip" aria-label="Devices"></div>
 
@@ -200,6 +201,18 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 <div id="pc-main">
   <h2>Boards</h2>
   <div class="grid" id="pc-boards"><div class="empty">Connect the Hub over USB to see all stations. Connect Remotes over USB or Bluetooth for their own detail and logs.</div></div>
+
+  <h2>Sensors</h2>
+  <div class="posbar">
+    <label class="dim">Window <select id="pc-sensWin"><option value="60">1 min</option><option value="300">5 min</option><option value="900">15 min</option></select></label>
+    <button id="pc-sensReset">Reset</button>
+    <span class="note" id="pc-sensNote">One row per sensor: a board with a Calypso and a YGC gets two rows.</span>
+  </div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Sensor</th><th>Role</th><th>Source</th><th>Readings</th><th>Now</th><th>Mean (vector)</th><th>Lull – gust</th><th>Speed SD</th><th>Steadiness</th><th>Health</th></tr></thead>
+    <tbody id="pc-sensTable"><tr><td colspan="10" class="dim">No sensor readings yet.</td></tr></tbody>
+  </table></div>
+  <div class="note" id="pc-sensCmp" style="margin-top:6px"></div>
 
   <h2>Relay</h2>
   <div class="note" id="pc-relayNote" style="margin-bottom:6px">Needs the Hub (USB or Bluetooth) and firmware S8 or later.</div>
@@ -1971,7 +1984,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 <script>
 (() => {   // ===== Boards (former SEN POC Console V1.3.0), own scope =====
 'use strict';
-const VERSION = 'V2.1.0';   // Test Bench version (Boards = former POC Console V1.3.0)
+const VERSION = 'V2.2.0';   // Test Bench version (Boards = former POC Console V1.3.0)
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
 const HUB_SVC = '5e4e0100-0000-4000-8000-5e4e5e4e0000';
@@ -1997,6 +2010,8 @@ const S = {
   wind: [],             // hub wind events (CSV)
   timing: new Map(),    // station no -> {pts:[{seq,hubMs,slot}], id}
   plan: null,           // last relay plan from the Hub {t, need, plan[]} (S9 beacon)
+  sensors: new Map(),   // V2.2.0: 'boardId|cal' / 'boardId|ygc' -> {id, kind, direct:[], hub:[], ygcOk}
+  sensReset: 0,
   fBoards: new Set(),   // V2.1.0: board ids ticked in the log filter (empty = all)
   srcN: 0, logDirty: true, shown: 0
 };
@@ -2033,6 +2048,12 @@ function handleLine(src, text, t = now()) {
   if (ev === 'status' && src.boardId) {
     const b = board(src.boardId);
     b.status = obj; b.statusAt = t; b.role = obj.role; b.station = obj.station; b.fw = obj.fw;
+    const yg = obj.ygc;                                            // V2.2.0: a new YGC reading = its ok counter went up
+    if (yg && Number.isFinite(yg.ok)) {
+      const se = sensor(src.boardId, 'ygc');
+      if (se.ygcOk != null && yg.ok > se.ygcOk && yg.has && yg.live) sensPush(src.boardId, 'ygc', 'direct', t - Math.max(0, Number(yg.age) || 0), yg.spd, yg.dir);
+      se.ygcOk = yg.ok;
+    }
     b.links.set(src.kind, t);
     const gp = obj.gps || {};
     if (validPos(gp.lat, gp.lon)) b.pos = { lat: gp.lat, lon: gp.lon, alt: gp.alt, hdop: gp.hdop, n: gp.n, sats: gp.sats, settling: gp.ok === false, at: t, via: 'gps' };
@@ -2056,8 +2077,18 @@ function handleLine(src, text, t = now()) {
     b.boots++; b.lastBoot = { t, reset: obj.reset, charge: obj.charge }; b.role = obj.role; b.station = obj.station; b.fw = obj.fw;
   } else if (ev === 'wu' && src.boardId) {
     board(src.boardId).lastWu = { t, inst: Number(obj.inst), dir: Number(obj.dir) };
+    sensPush(src.boardId, 'cal', 'direct', t, obj.inst, obj.dir);
   } else if (ev === 'wind') {
     S.wind.push({ t, ...obj });
+    if (typeof obj.id === 'string' && /^[0-9A-F]{4}$/.test(obj.id)) {   // V2.2.0: per-sensor readings through the Hub
+      const k1 = obj.src === 'ygc' ? 'ygc' : 'cal';
+      const s1 = sensor(obj.id, k1);
+      if (Number.isInteger(obj.st)) s1.st = obj.st;
+      if (k1 === 'ygc') { s1.hubRole = 'main'; if (obj.air) s1.air = obj.air; }
+      if (obj.y2) { const s2 = sensor(obj.id, 'ygc'); s2.hubRole = 'second'; if (Number.isInteger(obj.st)) s2.st = obj.st; if (obj.air) s2.air = obj.air; }
+      if (obj.live) sensPush(obj.id, k1, 'hub', t, obj.spd, obj.dir);
+      if (obj.y2 && obj.y2.live) sensPush(obj.id, 'ygc', 'hub', t, obj.y2.spd, obj.y2.dir);
+    }
     if (typeof obj.id === 'string' && /^[0-9A-F]{4}$/.test(obj.id) && validPos(obj.lat, obj.lon)) {
       const r = board(obj.id);
       if (!(r.pos && r.pos.via === 'gps' && t - r.pos.at < STALE_MS)) r.pos = { lat: obj.lat, lon: obj.lon, sats: obj.sats, at: t, via: 'hub' };
@@ -2640,9 +2671,114 @@ function fitMap(list) {
   else S.map.fitBounds(list.map(b => [b.pos.lat, b.pos.lon]), { padding: [40, 40], maxZoom: 19 });
 }
 
+// ---------------- V2.2.0 per-sensor statistics ----------------
+// Every wind sensor (each board's Calypso and YGC) keeps its own readings: "direct" when its board is on USB /
+// Bluetooth (Calypso wu lines, YGC from the 1 Hz status when its ok counter rises), "hub" from the Hub's wind
+// packets (main wind + the YGC second wind). Direct is used while it is live (last reading < 5 s), so nothing is
+// counted twice. Stats over the chosen window: vector mean (as Main CALC-20), lull / gust, speed SD (n−1),
+// steadiness = vector mean ÷ scalar mean.
+const SENS_KEEP = 2000, SENS_LIVE = 5000, SENS_GAP = 3000;
+function sensor(id, kind) {
+  const k = id + '|' + kind;
+  if (!S.sensors.has(k)) S.sensors.set(k, { id, kind, direct: [], hub: [], ygcOk: null });
+  return S.sensors.get(k);
+}
+function sensPush(id, kind, via, t, spd, dir) {
+  spd = Number(spd); dir = Number(dir);
+  if (!Number.isFinite(spd) || !Number.isFinite(dir) || spd < 0) return;
+  const buf = sensor(id, kind)[via];
+  buf.push({ t, spd, dir: ((dir % 360) + 360) % 360 });
+  if (buf.length > SENS_KEEP) buf.splice(0, buf.length - SENS_KEEP);
+}
+function sensStats(samples, from, t) {
+  const xs = samples.filter(x => x.t >= from && x.t <= t);
+  const n = xs.length;
+  if (!n) return { n: 0 };
+  let u = 0, v = 0, sum = 0, lo = Infinity, hi = -Infinity, gaps = 0;
+  xs.forEach((x, i) => {
+    const r = x.dir * Math.PI / 180;
+    u += x.spd * Math.sin(r); v += x.spd * Math.cos(r); sum += x.spd;
+    lo = Math.min(lo, x.spd); hi = Math.max(hi, x.spd);
+    if (i && x.t - xs[i - 1].t > SENS_GAP) gaps++;
+  });
+  const mean = sum / n, vec = Math.hypot(u, v) / n;
+  let ss = 0; for (const x of xs) ss += (x.spd - mean) ** 2;
+  const span = (t - Math.max(from, xs[0].t)) / 1000;
+  return { n, rate: span > 0 ? n / span : 0, gaps, mean, vec, vdir: (Math.atan2(u, v) * 180 / Math.PI + 360) % 360,
+           lo, hi, sd: n > 1 ? Math.sqrt(ss / (n - 1)) : 0, steady: mean > 0 ? vec / mean : null, last: xs[n - 1] };
+}
+function sensWindow(t) { return Math.max(t - Number($('sensWin').value || 60) * 1000, S.sensReset ? S.sensReset + 1 : 0); }   // Reset: only readings after it
+function sensSource(se, t) { const d = se.direct[se.direct.length - 1]; return d && t - d.t < SENS_LIVE ? 'direct' : se.hub.length ? 'hub' : se.direct.length ? 'direct' : null; }
+function sensRows(t) {
+  const from = sensWindow(t), out = [];
+  for (const se of S.sensors.values()) {
+    const via = sensSource(se, t);
+    if (!via) continue;
+    out.push({ se, via, b: S.boards.get(se.id), st: sensStats(se[via], from, t) });
+  }
+  const order = (b, se) => b && b.role === 'hub' ? 0 : (b && b.station) || se.st || 98;
+  return out.sort((a, c) => order(a.b, a.se) - order(c.b, c.se) || a.se.id.localeCompare(c.se.id) || (a.se.kind === 'cal' ? -1 : 1));
+}
+function sensHealth(se, b, t) {
+  const st = b && b.status && t - b.statusAt < 10000 ? b.status : null, hub = b && b.hub;
+  if (se.kind === 'cal') {
+    if (st && st.cal && st.cal.unit) { const c = st.cal; return [(c.batt >= 0 ? 'batt ' + c.batt + ' % · ' : '') + (c.rssi ? c.rssi + ' dBm · ' : '') + ':NA ' + c.na + ' · frames ' + c.frames, c.state === 'streaming' ? '' : 'warn']; }
+    if (hub) return [(hub.cal || '?') + (hub.cbatt >= 0 ? ' · batt ' + hub.cbatt + ' %' : '') + ' (via Hub)', hub.cal === 'streaming' ? '' : 'warn'];
+    return ['—', 'dim'];
+  }
+  if (st && st.ygc) {
+    const y = st.ygc, tot = y.ok + y.to + y.crc + y.err;
+    return ['ok ' + y.ok + ' / ' + tot + (tot ? ' (' + (y.ok * 100 / tot).toFixed(1) + ' %)' : '') + ' · timeouts ' + y.to + ' · CRC ' + y.crc + ' · other ' + y.err +
+      (y.last && y.last !== 'ok' ? ' · last error ' + y.last : '') + (y.has ? ' · ' + airText(y) : ''), y.crc || y.err || (tot && y.ok / tot < 0.95) ? 'warn' : ''];
+  }
+  const air = (hub && hub.air) || se.air;
+  if (air) return [airText(air) + ' (via Hub; error counters need the board on USB / BT)', 'dim'];
+  return ['error counters need the board on USB / BT', 'dim'];
+}
+function sensRole(se, b) {
+  const st = b && b.status, y = st && st.ygc;
+  if (se.kind === 'ygc') return y ? y.role : se.hubRole || (b && b.hub && b.hub.src === 'ygc' ? 'main' : 'second');
+  return 'main';
+}
+function sensName(se, b) {
+  const no = b && b.role === 'hub' ? 'HUB ' : (b && b.station) || se.st ? 'S' + ((b && b.station) || se.st) + ' ' : '';
+  const who = no + se.id;
+  const unit = se.kind === 'cal' ? (b && b.status && b.status.cal && b.status.cal.unit ? b.status.cal.unit.replace(/^WDOT-/, '') : '') : '';
+  return who + ' · ' + (se.kind === 'cal' ? 'Calypso' + (unit ? ' ' + unit : '') : 'YGC');
+}
+function renderSensors(t) {
+  const rows = sensRows(t), tb = $('sensTable');
+  if (!rows.length) { if (S.sensors.size) { const td = el('td', 'dim', 'No readings in this window.'); td.colSpan = 10; const tr = el('tr'); tr.append(td); tb.replaceChildren(tr); } return; }
+  const f2 = x => x.toFixed(2);
+  tb.replaceChildren(...rows.map(({ se, via, b, st: x }) => {
+    const tr = el('tr'), td = (v, cls) => tr.append(el('td', cls || '', v));
+    const [hl, hc] = sensHealth(se, b, t);
+    td(sensName(se, b)); td(sensRole(se, b)); td(via === 'direct' ? 'direct' : 'via Hub', via === 'direct' ? 'ok' : 'dim');
+    if (!x.n) { td('0 in window', 'warn'); for (let i = 0; i < 5; i++) td('—', 'dim'); td(hl, hc); return tr; }
+    td(x.n + ' · ' + x.rate.toFixed(2) + ' Hz' + (x.gaps ? ' · ' + x.gaps + ' gap' + (x.gaps > 1 ? 's' : '') : ''), x.gaps ? 'warn' : '');
+    const age = t - x.last.t;
+    td(age < SENS_LIVE ? f2(x.last.spd) + ' m/s ' + Math.round(x.last.dir) + '°' : 'old · ' + fmtAge(age), age < SENS_LIVE ? '' : 'warn');
+    td(x.vec < CALM ? 'calm (' + f2(x.vec) + ')' : f2(x.vec) + ' m/s from ' + Math.round(x.vdir) + '°');
+    td(f2(x.lo) + ' – ' + f2(x.hi)); td(f2(x.sd)); td(x.steady == null ? '—' : x.steady.toFixed(2));
+    td(hl, hc);
+    return tr;
+  }));
+  // Calypso vs YGC on the same board, same window
+  const byId = new Map();
+  for (const r of rows) { if (!byId.has(r.se.id)) byId.set(r.se.id, {}); byId.get(r.se.id)[r.se.kind] = r; }
+  const cmp = [];
+  for (const [id, k] of byId) {
+    if (!k.cal || !k.ygc || !k.cal.st.n || !k.ygc.st.n) continue;
+    const c = k.cal.st, y = k.ygc.st, d = y.mean - c.mean, dd = ((y.vdir - c.vdir + 540) % 360) - 180;
+    cmp.push(sensName(k.ygc.se, k.ygc.b).replace(' · YGC', '') + ': YGC − Calypso mean speed ' + (d >= 0 ? '+' : '') + f2(d) + ' m/s' +
+      (c.mean > 0 ? ' (' + (d >= 0 ? '+' : '') + (d * 100 / c.mean).toFixed(1) + ' %)' : '') + ', direction ' + (dd >= 0 ? '+' : '') + Math.round(dd) + '° · ' + c.n + ' / ' + y.n + ' readings');
+  }
+  $('sensCmp').textContent = cmp.length ? 'Calypso vs YGC (same board, same window; each direction is relative to its own mark, so a fixed offset means the two are not aligned) — ' + cmp.join(' · ') : '';
+}
+
 function render() {
   const t = now();
-  renderSources(); renderBoards(t); renderRelay(t); renderTiming(); renderPositions(t);
+  renderSources(); renderBoards(t); renderSensors(t); renderRelay(t); renderTiming(); renderPositions(t);
   if (S.logDirty) { S.logDirty = false; renderLog(false); }
 }
 
@@ -2675,12 +2811,14 @@ function init() {
   $('btnSaveCsv').onclick = saveCsv;
   $('btnMap').onclick = showMap;
   $('btnFit').onclick = () => fitMap(positioned(now()));
-  $('btnClear').onclick = () => { S.logs = []; S.wind = []; S.plan = null; S.relayCache = null; $('relayTable').replaceChildren(); $('relayNote').textContent = 'Cleared.'; S.timing.clear(); S.boards.clear(); S.fBoards.clear(); renderBoardFilter([]); S.shown = 0; $('boards').replaceChildren(el('div', 'empty', 'Cleared. Waiting for data…')); $('timing').replaceChildren(); $('posTable').replaceChildren(); $('posPairs').textContent = ''; $('posPlot').replaceChildren(); renderLog(true); };
+  $('btnClear').onclick = () => { S.logs = []; S.wind = []; S.plan = null; S.relayCache = null; $('relayTable').replaceChildren(); $('relayNote').textContent = 'Cleared.'; S.timing.clear(); S.boards.clear(); S.fBoards.clear(); S.sensors.clear(); $('sensTable').replaceChildren(); $('sensCmp').textContent = ''; renderBoardFilter([]); S.shown = 0; $('boards').replaceChildren(el('div', 'empty', 'Cleared. Waiting for data…')); $('timing').replaceChildren(); $('posTable').replaceChildren(); $('posPairs').textContent = ''; $('posPlot').replaceChildren(); renderLog(true); };
+  $('sensReset').onclick = () => { S.sensReset = now(); render(); };
+  $('sensWin').onchange = () => render();
   $('fBoards').addEventListener('click', e => { const c = e.target.closest('button.fb'); if (c) toggleBoardFilter(c.dataset.id); });
   for (const id of ['fErr', 'fStatus', 'fNoisy', 'fRelay', 'fRaw', 'fText', 'fPause']) $(id).addEventListener('input', () => renderLog(true));
   setInterval(render, 300);
 }
-window.__poc = { S, connectUsb, sysLine, handleLine, lineBoards, toggleBoardFilter, relayStats, planText, makeLineReader, addSource, timingStats, render, renderLog, saveCsv, saveLog, VERSION, enu, distBear, validPos, showMap };
+window.__poc = { S, connectUsb, sysLine, handleLine, lineBoards, toggleBoardFilter, sensStats, sensRows, relayStats, planText, makeLineReader, addSource, timingStats, render, renderLog, saveCsv, saveLog, VERSION, enu, distBear, validPos, showMap };
 init();
 })();
 </script>
