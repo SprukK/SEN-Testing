@@ -2,8 +2,20 @@
 
 `index.html` is always the current app; each version is kept alongside it for rollback.
 
+## Test Bench V2.3.0 — 2026-12-08 (Boards: Update firmware over Wi-Fi, firmware S11)
+- **Boards → Update firmware** on a board's card (same as POC Console V1.4.0): only for a board connected over
+  Bluetooth or USB that runs S11-0.12.0 or newer (command characteristic `5e4e0202…`). After an OK it sends `ota`;
+  the card shows the state, hotspot `SEN-OTA-<id>`, the 8-digit password and `http://192.168.4.1`.
+- **Flash tab fix for S11:** an app update at 0x10000 now also blanks the boot-slot record (otadata, 0xE000–0xFFFF),
+  as `flash-all.sh` does. Without it, a board that was last updated over Wi-Fi keeps booting its old app.
+- Command tab note: S11 firmware takes `ota`. `ygc_raw` lines go with the frames filter.
+- Tests: `pocconsoletest.js` 141/141 on index.html (8 new), 131/131 on POC_Console.html; `flashtest.js` 34/35 with
+  the otadata check (the "full image: all 8 MB" check fails the same way on V2.2.0 with the owner's trimmed 856 kB
+  full image: fixture, not this change); all other suites green (benchmodtest 43/44 known drift, maindatatest 13/13).
+  Chromium 412 / 780: no sideways scroll, no page errors.
+
 ## POC Console V1.4.0 — 2026-12-08 (firmware S11: Update firmware over Wi-Fi)
-Standalone `POC_Console.html` only; the Test Bench (`index.html`) is unchanged.
+Standalone `POC_Console.html`; the Test Bench Boards tab got the same in V2.3.0 (above).
 - **Update firmware** button on a board's card, shown only when that board is connected over Bluetooth or USB and
   runs S11-0.12.0 or newer (it has the new command characteristic `5e4e0202…`). After an OK it sends `ota`; the
   board restarts into its own hotspot `SEN-OTA-<id>`. The card shows the state, the hotspot, the 8-digit password

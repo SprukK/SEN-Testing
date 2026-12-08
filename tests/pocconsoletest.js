@@ -381,10 +381,10 @@ chk('no page errors',w.errs.length===0,w.errs.join(' | '));
 const b2=mkDom(false);await sleep(50);
 chk('no Web Serial / Bluetooth: buttons off, reason shown',b2.d.getElementById(P+'btnUsb').disabled&&b2.d.getElementById(P+'btnBt').disabled&&/Chrome or Edge/.test(b2.d.getElementById(P+'caps').textContent));
 
-// ---- V1.4.0 (firmware S11): Update firmware over Wi-Fi (standalone console only; not in the Test Bench Boards tab yet) ----
-if(!BENCH){
+// ---- V1.4.0 / Test Bench V2.3.0 (firmware S11): Update firmware over Wi-Fi ----
+{
  const t=mkDom(true);await sleep(50);
- const tc=id=>t.d.getElementById(id),tcards=()=>[...t.d.querySelectorAll('#boards .card')].map(c=>c.textContent);
+ const tc=id=>t.d.getElementById(P+id),tcards=()=>[...t.d.querySelectorAll('#boards .card')].map(c=>c.textContent);
  const sent=[],cmd={uuid:DBG_CMD,async writeValueWithResponse(v){sent.push(new TextDecoder().decode(v));}};
  const r=mkBt('SEN-POC-200A'),old=mkBt('SEN-POC-F009');
  const conn=r.gatt.connect.bind(r.gatt);   // the S11 board also serves the command characteristic

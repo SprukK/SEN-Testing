@@ -166,11 +166,11 @@ const log=$('flLog').textContent;
 chk('board 1 released from the Boards tab before flashing (no close on a locked port)',/Board 1 .*releasing USB\d+ from the Boards tab/.test(log)&&P1.closedWhileLocked===0,'closedWhileLocked='+P1.closedWhileLocked);
 for(const [n,B,P] of [[1,B1,P1],[2,B2,P2]]){
   chk('board '+n+': flash at 0x10000 = the file, byte for byte',Buffer.from(B.flash.subarray(0x10000,0x10000+UPD.length)).equals(UPD));
-  chk('board '+n+': settings (NVS 0x9000–0xEFFF) and bootloader untouched',Buffer.from(B.flash.subarray(0x9000,0xF000)).equals(nvsBefore)&&Buffer.from(B.flash.subarray(0,0x8000)).equals(bootBefore));
+  chk('board '+n+': settings (NVS 0x9000–0xDFFF) and bootloader untouched, boot-slot record 0xE000–0xFFFF blank (V2.3.0)',Buffer.from(B.flash.subarray(0x9000,0xE000)).equals(nvsBefore.subarray(0,0x5000))&&B.flash.subarray(0xE000,0x10000).every(x=>x===0xFF)&&Buffer.from(B.flash.subarray(0,0x8000)).equals(bootBefore));
   chk('board '+n+': stub ran, baud raised to 921600, compressed write',B.cmds.includes(0x06)&&P.baud===921600&&B.cmds.includes(0x10)&&B.cmds.includes(0x11),'port baud '+P.baud);
   chk('board '+n+': MD5 checked on the chip and restarted into the new firmware',B.cmds.includes(0x13)&&B.state==='app'&&B.resets===2);
 }
-chk('log: chip, MAC, file and flash MD5 equal, OK for both',/ESP32-S3/.test(log)&&/f4:12:43:fa:f0:09/i.test(log)&&(log.match(/File\s+md5: /g)||[]).length===2&&(log.match(new RegExp('Flash md5: '+md5(UPD),'g'))||[]).length===2&&/2 of 2 flashed/.test(log),secs+' s');
+chk('log: chip, MAC, file and flash MD5 equal, OK for both',/ESP32-S3/.test(log)&&/f4:12:43:fa:f0:09/i.test(log)&&(log.match(/File\s+md5: /g)||[]).length===4&&(log.match(new RegExp('Flash md5: '+md5(UPD),'g'))||[]).length===2&&/2 of 2 flashed/.test(log),secs+' s');
 chk('shared Log has the summary',/\[Flash\] === 2 of 2 flashed ===/.test($('log').textContent));
 await until(()=>w.__poc.S.sources.filter(s=>s.connected&&(s.port===P1||s.port===P2)).length===2,12000);
 chk('both boards opened in the Boards tab after flashing',w.__poc.S.sources.filter(s=>s.connected&&(s.port===P1||s.port===P2)).length===2);

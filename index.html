@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0a0c0f">
-<title>SEN Test Bench V2.2.0</title>
+<title>SEN Test Bench V2.3.0</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="probe-icon-192.png">
 <link rel="apple-touch-icon" href="probe-icon-192.png">
@@ -154,7 +154,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 </style>
 </head>
 <body>
-<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.2.0</span></h1>
+<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.3.0</span></h1>
 <div class="sub">Testing, debugging and troubleshooting for the SEN platform: BLE devices (former Probe) and SEN boards over USB / Bluetooth (former POC Console). Device profiles: Calypso Mini (wind), FX Pocket Pro (chrono, GATT), FX True Ballistic (radar, GATT), FX Pocket V2/D1 (chrono, broadcast), LabRadar LX (chrono), Element Titan / Helix and AEA BC1500 (rangefinders), Generic (anything else). Chrome on Android or desktop, HTTPS only.</div>
 <div class="strip" id="strip" aria-label="Devices"></div>
 
@@ -247,7 +247,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
     <span class="chips fboards" id="pc-fBoards" title="Tick one or more boards; none = all"><button class="fb on" data-id="">All boards</button></span>
     <label><input type="checkbox" id="pc-fErr"> errors &amp; warnings only</label>
     <label><input type="checkbox" id="pc-fStatus"> status lines</label>
-    <label><input type="checkbox" id="pc-fNoisy" checked> wind / tx / Calypso frames</label>
+    <label><input type="checkbox" id="pc-fNoisy" checked> wind / tx / Calypso / YGC raw frames</label>
     <label><input type="checkbox" id="pc-fRelay"> relay only</label>
     <label><input type="checkbox" id="pc-fRaw"> raw JSON</label>
     <input type="search" id="pc-fText" placeholder="search">
@@ -271,7 +271,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
   </div>
   <div class="row" style="margin-top:8px"><input id="cmdIn" placeholder="command, or hex: 3a 47 4b 0d" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="primary" id="cmdSend">Send</button></div>
   <div class="steps" id="cmdHist"></div>
-  <div class="note" id="cmdNote">Nothing is ever sent on its own: only the Send button (or Enter) writes, and only with "Allow writes" ticked. SEN boards over USB receive the text as one line; the board firmware does not take commands yet (planned), so for now it only echoes in the log. BLE devices: the write goes to the characteristic chosen above, like the per-device Manual write.</div>
+  <div class="note" id="cmdNote">Nothing is ever sent on its own: only the Send button (or Enter) writes, and only with "Allow writes" ticked. SEN boards over USB receive the text as one line; firmware S11 or newer takes <code>ota</code> (update over Wi-Fi, same as the Boards tab's Update firmware button), older firmware ignores it. BLE devices: the write goes to the characteristic chosen above, like the per-device Manual write.</div>
 </div>
 <div class="panel">
   <h2>Target log <span class="sp"></span><button class="sm" id="cmdClear">Clear view</button></h2>
@@ -1433,7 +1433,10 @@ async function flashOne(b,addr){
     const want=FL.info.chipId,got=loader.chip.IMAGE_CHIP_ID;
     if(got!==undefined&&got!==want)throw new Error('board is '+loader.chip.CHIP_NAME+', the image is for '+FL.info.chip+': not flashed');
     b.mac=await loader.chip.readMac(loader);b.status='writing at '+flHex(addr);flRender();
-    await loader.writeFlash({fileArray:[{data:FL.bytes,address:addr}],flashMode:'keep',flashFreq:'keep',flashSize:'keep',eraseAll:false,compress:true,
+    // V2.3.0 (firmware S11): after an update over Wi-Fi a board may run from the second app slot. An app update at
+    // 0x10000 also blanks the boot-slot record (otadata, 0xe000, 8 KB), so the board starts the app just written (as flash-all.sh).
+    const files=addr===0x10000?[{data:new Uint8Array(0x2000).fill(0xFF),address:0xe000},{data:FL.bytes,address:addr}]:[{data:FL.bytes,address:addr}];
+    await loader.writeFlash({fileArray:files,flashMode:'keep',flashFreq:'keep',flashSize:'keep',eraseAll:false,compress:true,
       reportProgress:(i,done,total)=>{const p=Math.floor(100*done/total);if(p!==b.pct){b.pct=p;flRender();}},calculateMD5Hash:img=>md5hex(img)});
     b.status='restarting';flRender();
     // Hard reset as esptool 4.8.1 does it for a USB board (flash-all.sh): EN low through RTS for 200 ms, IO0 high
@@ -1984,15 +1987,16 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 <script>
 (() => {   // ===== Boards (former SEN POC Console V1.3.0), own scope =====
 'use strict';
-const VERSION = 'V2.2.0';   // Test Bench version (Boards = former POC Console V1.3.0)
+const VERSION = 'V2.3.0';   // Test Bench version (Boards = former POC Console V1.3.0)
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
+const DBG_CMD = '5e4e0202-0000-4000-8000-5e4e5e4e0000';   // S11 firmware: write a text command, e.g. 'ota'
 const HUB_SVC = '5e4e0100-0000-4000-8000-5e4e5e4e0000';
 const STALE_MS = 5000, LOG_KEEP = 50000, LOG_SHOW = 2000, LINE_CAP = 8000, TIMING_KEEP = 900;
 const CALM = 0.2, SLOT_W = 150;
 const RESET = ['unknown', 'power-on', 'external pin', 'software', 'PANIC', 'interrupt watchdog', 'task watchdog',
   'watchdog', 'deep sleep', 'BROWNOUT', 'SDIO', 'USB', 'JTAG', 'eFuse', 'power glitch', 'CPU lockup'];
-const NOISY = new Set(['wind', 'wu', 'tx']);
+const NOISY = new Set(['wind', 'wu', 'tx', 'ygc_raw']);
 const RELAY_WIN = 60000, PATH_MS = 3000;   // relay table window; 'path now' looks at the last 3 s
 const SETTLE_N = 30;   // firmware S6-0.7.1: a position counts once 30 fixes are averaged at HDOP <= 2
 
@@ -2072,8 +2076,11 @@ function handleLine(src, text, t = now()) {
     }
   } else if (ev === 'relay_plan') {
     S.plan = { t, need: obj.need, plan: Array.isArray(obj.plan) ? obj.plan : [] };
+  } else if (ev === 'ota' && src.boardId) {                 // S11: firmware update over Wi-Fi
+    board(src.boardId).ota = { t, ...obj };
   } else if (ev === 'boot' && src.boardId) {
     const b = board(src.boardId);
+    b.ota = null;
     b.boots++; b.lastBoot = { t, reset: obj.reset, charge: obj.charge }; b.role = obj.role; b.station = obj.station; b.fw = obj.fw;
   } else if (ev === 'wu' && src.boardId) {
     board(src.boardId).lastWu = { t, inst: Number(obj.inst), dir: Number(obj.dir) };
@@ -2123,7 +2130,7 @@ function makeLineReader(src) {
 
 function addSource(kind, label) {
   const n = ++S.srcN;
-  const src = { n, kind, label: label || kind.toUpperCase() + n, boardId: null, connected: true, close: null, reconnect: null };
+  const src = { n, kind, label: label || kind.toUpperCase() + n, boardId: null, connected: true, close: null, reconnect: null, send: null };
   S.sources.push(src);
   return src;
 }
@@ -2143,6 +2150,7 @@ async function connectUsb(given) {
     src.connected = false; sysLine(src, 'Could not open the port: ' + e.message + ' (is another app using it, e.g. a flash or serial monitor?)', 'err'); return;
   }
   sysLine(src, 'USB port open');
+  src.send = async text => { const w = port.writable.getWriter(); try { await w.write(new TextEncoder().encode(text + '\n')); } finally { w.releaseLock(); } };
   const feed = makeLineReader(src);
   let reader = null, closing = false;
   src.close = async () => { closing = true; try { await reader.cancel(); } catch (e) {} };
@@ -2177,6 +2185,8 @@ async function connectBt() {
     src.dev = dev;
     chr.addEventListener('characteristicvaluechanged', onValue);
     await chr.startNotifications();
+    try { const cmd = await svc.getCharacteristic(DBG_CMD); src.send = text => cmd.writeValueWithResponse(new TextEncoder().encode(text)); }
+    catch (e) { src.send = null; }                       // firmware before S11: no command characteristic
     src.connected = true;
     sysLine(src, 'Bluetooth connected, log stream on');
   };
@@ -2219,8 +2229,16 @@ function renderBoard(b, t) {
     bs.append(badge((kind === 'lora' ? 'LoRa' : kind.toUpperCase()) + ' ' + fmtAge(age), age < STALE_MS ? 'on' : 'warn'));
   }
   if (b.fw) bs.append(badge(b.fw));
+  const cmdSrc = S.sources.find(s => s.connected && s.send && s.boardId === b.id);
+  if (cmdSrc) {                                            // S11: pointerdown, so the 300 ms redraw can't swallow it
+    const u = el('button', null, 'Update firmware');
+    u.title = 'Board restarts into update mode: its own Wi-Fi hotspot, upload page at 192.168.4.1';
+    u.addEventListener('pointerdown', () => startOta(b, cmdSrc));
+    bs.append(u);
+  }
   top.append(bs);
   card.append(top);
+  if (b.ota) card.append(otaBox(b.ota, t));
 
   // wind: own Calypso (direct) or as relayed by the Hub
   let w = null;
@@ -2294,6 +2312,22 @@ function renderBoard(b, t) {
   if (!st && !hub) kv(box, 'State', 'no data for ' + fmtAge(t - lastAny), 'warn');
   card.append(box);
   return card;
+}
+
+// S11: firmware update over Wi-Fi
+async function startOta(b, src) {
+  if (!confirm('Update firmware on ' + b.id + '?\n\nThe board stops LoRa and Bluetooth and opens its own Wi-Fi hotspot.\n' +
+               'Join it, open http://192.168.4.1 and upload the -update@0x10000.bin file.\nNo upload within 5 min: it restarts normally.')) return;
+  try { await src.send('ota'); sysLine(src, 'Sent "ota" to ' + b.id); } catch (e) { sysLine(src, 'Could not send "ota": ' + e.message, 'err'); }
+}
+function otaBox(o, t) {
+  const box = el('div', 'kv');
+  const st = { starting: 'restarting into update mode', ready: 'hotspot on', upload: 'receiving file', done: 'done, restarting',
+    failed: 'FAILED: ' + (o.msg || '') + ' (old firmware kept)', timeout: 'no upload, restarted', cancel: 'cancelled, restarted',
+    wifi_failed: 'Wi-Fi failed, restarted' }[o.state] || o.state;
+  kv(box, 'Update', st + ' · ' + fmtAge(t - o.t) + ' ago', o.state === 'failed' || o.state === 'wifi_failed' ? 'bad' : 'rel');
+  if (o.ssid && o.pw) kv(box, 'Wi-Fi', o.ssid + ' · password ' + o.pw + ' · ' + (o.url || 'http://192.168.4.1'));
+  return box;
 }
 
 function renderBoards(t) {
