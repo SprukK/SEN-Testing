@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SEN POC Console V1.3.0</title>
+<title>SEN POC Console V1.4.0</title>
 <link rel="icon" href="data:,">
 <style>
   :root { --bg:#0f1214; --panel:#171b1e; --line:#262c31; --ink:#e6e9eb; --dim:#8a949c; --ok:#4cc38a; --warn:#e5b64a; --bad:#ef6b5e; --acc:#5aa9e6; --rel:#b48cf2; }
@@ -62,7 +62,7 @@
 </head>
 <body>
 <header>
-  <h1>SEN POC Console <small id="ver">V1.3.0</small></h1>
+  <h1>SEN POC Console <small id="ver">V1.4.0</small></h1>
   <button class="pri" id="btnUsb">Connect USB…</button>
   <button class="pri" id="btnBt">Connect Bluetooth…</button>
   <button id="btnSaveLog">Save log</button>
@@ -108,7 +108,7 @@
     <label>Board <select id="fBoard"><option value="">all</option></select></label>
     <label><input type="checkbox" id="fErr"> errors &amp; warnings only</label>
     <label><input type="checkbox" id="fStatus"> status lines</label>
-    <label><input type="checkbox" id="fNoisy" checked> wind / tx / Calypso frames</label>
+    <label><input type="checkbox" id="fNoisy" checked> wind / tx / Calypso / YGC raw frames</label>
     <label><input type="checkbox" id="fRelay"> relay only</label>
     <label><input type="checkbox" id="fRaw"> raw JSON</label>
     <input type="search" id="fText" placeholder="search">
@@ -119,15 +119,16 @@
 </main>
 <script>
 'use strict';
-const VERSION = 'V1.3.0';
+const VERSION = 'V1.4.0';
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
+const DBG_CMD = '5e4e0202-0000-4000-8000-5e4e5e4e0000';   // S11 firmware: write a text command, e.g. 'ota'
 const HUB_SVC = '5e4e0100-0000-4000-8000-5e4e5e4e0000';
 const STALE_MS = 5000, LOG_KEEP = 50000, LOG_SHOW = 2000, LINE_CAP = 8000, TIMING_KEEP = 900;
 const CALM = 0.2, SLOT_W = 150;
 const RESET = ['unknown', 'power-on', 'external pin', 'software', 'PANIC', 'interrupt watchdog', 'task watchdog',
   'watchdog', 'deep sleep', 'BROWNOUT', 'SDIO', 'USB', 'JTAG', 'eFuse', 'power glitch', 'CPU lockup'];
-const NOISY = new Set(['wind', 'wu', 'tx']);
+const NOISY = new Set(['wind', 'wu', 'tx', 'ygc_raw']);
 const RELAY_WIN = 60000, PATH_MS = 3000;   // relay table window; 'path now' looks at the last 3 s
 const SETTLE_N = 30;   // firmware S6-0.7.1: a position counts once 30 fixes are averaged at HDOP <= 2
 
@@ -198,8 +199,11 @@ function handleLine(src, text, t = now()) {
     }
   } else if (ev === 'relay_plan') {
     S.plan = { t, need: obj.need, plan: Array.isArray(obj.plan) ? obj.plan : [] };
+  } else if (ev === 'ota' && src.boardId) {                 // S11: firmware update over Wi-Fi
+    board(src.boardId).ota = { t, ...obj };
   } else if (ev === 'boot' && src.boardId) {
     const b = board(src.boardId);
+    b.ota = null;
     b.boots++; b.lastBoot = { t, reset: obj.reset, charge: obj.charge }; b.role = obj.role; b.station = obj.station; b.fw = obj.fw;
   } else if (ev === 'wu' && src.boardId) {
     board(src.boardId).lastWu = { t, inst: Number(obj.inst), dir: Number(obj.dir) };
@@ -239,7 +243,7 @@ function makeLineReader(src) {
 
 function addSource(kind, label) {
   const n = ++S.srcN;
-  const src = { n, kind, label: label || kind.toUpperCase() + n, boardId: null, connected: true, close: null, reconnect: null };
+  const src = { n, kind, label: label || kind.toUpperCase() + n, boardId: null, connected: true, close: null, reconnect: null, send: null };
   S.sources.push(src);
   return src;
 }
@@ -257,6 +261,7 @@ async function connectUsb() {
     src.connected = false; sysLine(src, 'Could not open the port: ' + e.message + ' (is another app using it, e.g. a flash or serial monitor?)', 'err'); return;
   }
   sysLine(src, 'USB port open');
+  src.send = async text => { const w = port.writable.getWriter(); try { await w.write(new TextEncoder().encode(text + '\n')); } finally { w.releaseLock(); } };
   const feed = makeLineReader(src);
   let reader = null, closing = false;
   src.close = async () => { closing = true; try { await reader.cancel(); } catch (e) {} };
@@ -290,6 +295,8 @@ async function connectBt() {
     const chr = await svc.getCharacteristic(DBG_LOG);
     chr.addEventListener('characteristicvaluechanged', onValue);
     await chr.startNotifications();
+    try { const cmd = await svc.getCharacteristic(DBG_CMD); src.send = text => cmd.writeValueWithResponse(new TextEncoder().encode(text)); }
+    catch (e) { src.send = null; }                       // firmware before S11: no command characteristic
     src.connected = true;
     sysLine(src, 'Bluetooth connected, log stream on');
   };
@@ -332,8 +339,16 @@ function renderBoard(b, t) {
     bs.append(badge((kind === 'lora' ? 'LoRa' : kind.toUpperCase()) + ' ' + fmtAge(age), age < STALE_MS ? 'on' : 'warn'));
   }
   if (b.fw) bs.append(badge(b.fw));
+  const cmdSrc = S.sources.find(s => s.connected && s.send && s.boardId === b.id);
+  if (cmdSrc) {                                            // S11: pointerdown, so the 300 ms redraw can't swallow it
+    const u = el('button', null, 'Update firmware');
+    u.title = 'Board restarts into update mode: its own Wi-Fi hotspot, upload page at 192.168.4.1';
+    u.addEventListener('pointerdown', () => startOta(b, cmdSrc));
+    bs.append(u);
+  }
   top.append(bs);
   card.append(top);
+  if (b.ota) card.append(otaBox(b.ota, t));
 
   // wind: own Calypso (direct) or as relayed by the Hub
   let w = null;
@@ -407,6 +422,22 @@ function renderBoard(b, t) {
   if (!st && !hub) kv(box, 'State', 'no data for ' + fmtAge(t - lastAny), 'warn');
   card.append(box);
   return card;
+}
+
+// S11: firmware update over Wi-Fi
+async function startOta(b, src) {
+  if (!confirm('Update firmware on ' + b.id + '?\n\nThe board stops LoRa and Bluetooth and opens its own Wi-Fi hotspot.\n' +
+               'Join it, open http://192.168.4.1 and upload the -update@0x10000.bin file.\nNo upload within 5 min: it restarts normally.')) return;
+  try { await src.send('ota'); sysLine(src, 'Sent "ota" to ' + b.id); } catch (e) { sysLine(src, 'Could not send "ota": ' + e.message, 'err'); }
+}
+function otaBox(o, t) {
+  const box = el('div', 'kv');
+  const st = { starting: 'restarting into update mode', ready: 'hotspot on', upload: 'receiving file', done: 'done, restarting',
+    failed: 'FAILED: ' + (o.msg || '') + ' (old firmware kept)', timeout: 'no upload, restarted', cancel: 'cancelled, restarted',
+    wifi_failed: 'Wi-Fi failed, restarted' }[o.state] || o.state;
+  kv(box, 'Update', st + ' · ' + fmtAge(t - o.t) + ' ago', o.state === 'failed' || o.state === 'wifi_failed' ? 'bad' : 'rel');
+  if (o.ssid && o.pw) kv(box, 'Wi-Fi', o.ssid + ' · password ' + o.pw + ' · ' + (o.url || 'http://192.168.4.1'));
+  return box;
 }
 
 function renderBoards(t) {

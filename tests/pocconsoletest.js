@@ -1,4 +1,4 @@
-// SEN POC Console V1.3.0 (LAB-06 POC debug console). Real-DOM (jsdom) test with a simulated Hub on USB (Web Serial)
+// SEN POC Console V1.4.0 (LAB-06 POC debug console). Real-DOM (jsdom) test with a simulated Hub on USB (Web Serial)
 // and simulated Remotes on Bluetooth (debug service), fed with lines generated from firmware S5-0.6.0's own
 // dbgf()/snprintf format strings (fixtures/poc-lines.json, generator: SEN-Wind-POC test/console/gen.py).
 // Checks: line reassembly across arbitrary chunk boundaries (USB reads and 20-byte notifications), board cards from
@@ -16,7 +16,7 @@ const FX=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures','poc-lines.js
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let pass=0,fail=0;
 const chk=(n,ok,extra)=>{console.log((ok?'  PASS  ':'  FAIL  ')+n+(extra?'   '+extra:''));ok?pass++:fail++;};
-const DBG_SVC='5e4e0200-0000-4000-8000-5e4e5e4e0000',DBG_LOG='5e4e0201-0000-4000-8000-5e4e5e4e0000',HUB_SVC='5e4e0100-0000-4000-8000-5e4e5e4e0000';
+const DBG_CMD='5e4e0202-0000-4000-8000-5e4e5e4e0000',DBG_SVC='5e4e0200-0000-4000-8000-5e4e5e4e0000',DBG_LOG='5e4e0201-0000-4000-8000-5e4e5e4e0000',HUB_SVC='5e4e0100-0000-4000-8000-5e4e5e4e0000';
 const enc=new TextEncoder();
 
 // ---- simulated USB port (Web Serial) ----
@@ -72,7 +72,7 @@ const cards=()=>[...d.querySelectorAll('#boards .card')];
 const card=id=>cards().find(c=>c.querySelector('.name').textContent.endsWith('· '+id));
 const val=(c,k)=>{if(!c)return null;const ks=[...c.querySelectorAll('.kv .k')];const i=ks.findIndex(x=>x.textContent===k);return i<0?null:ks[i].nextElementSibling;};
 await sleep(100);
-chk('version shown in title and header',BENCH?/^SEN Test Bench V\d+\.\d+\.\d+$/.test(d.title)&&w.__poc.VERSION===d.title.slice(15)&&d.querySelector('h1').textContent.includes(w.__poc.VERSION):d.title.includes('V1.3.0')&&$('ver').textContent==='V1.3.0');
+chk('version shown in title and header',BENCH?/^SEN Test Bench V\d+\.\d+\.\d+$/.test(d.title)&&w.__poc.VERSION===d.title.slice(15)&&d.querySelector('h1').textContent.includes(w.__poc.VERSION):d.title.includes(w.__poc.VERSION)&&$('ver').textContent===w.__poc.VERSION);   // V1.4.0: no hardcoded version
 chk('USB and Bluetooth buttons enabled when the browser has both',!$('btnUsb').disabled&&!$('btnBt').disabled&&$('caps').textContent==='');
 
 // ---- Hub on USB ----
@@ -202,7 +202,7 @@ chk('CSV row content',lines[1].split(',').slice(1).join(',')==='1,200A,322,16519
 chk('CSV file name',/^sen-poc-wind-.*\.csv$/.test(w.lastDownload));
 click($('btnSaveLog'));await sleep(20);
 const log=await w.downloads[w.downloads.length-1].text();
-chk('log export: header, sources, every line with source and board',log.startsWith(BENCH?'SEN Test Bench '+w.__poc.VERSION+' · Boards':'SEN POC Console V1.3.0')&&log.includes('USB1=F009')&&log.includes('\tBT SEN-POC-68FE\t68FE\t{"ev":"boot"'));
+chk('log export: header, sources, every line with source and board',log.startsWith(BENCH?'SEN Test Bench '+w.__poc.VERSION+' · Boards':'SEN POC Console '+w.__poc.VERSION)&&log.includes('USB1=F009')&&log.includes('\tBT SEN-POC-68FE\t68FE\t{"ev":"boot"'));
 
 // ---- stale + disconnect / reconnect ----
 const realNow=w.Date.now;w.Date.now=()=>realNow()+12000;w.__poc.render();
@@ -380,6 +380,39 @@ chk('no page errors',w.errs.length===0,w.errs.join(' | '));
 // ---- browser without the APIs ----
 const b2=mkDom(false);await sleep(50);
 chk('no Web Serial / Bluetooth: buttons off, reason shown',b2.d.getElementById(P+'btnUsb').disabled&&b2.d.getElementById(P+'btnBt').disabled&&/Chrome or Edge/.test(b2.d.getElementById(P+'caps').textContent));
+
+// ---- V1.4.0 (firmware S11): Update firmware over Wi-Fi (standalone console only; not in the Test Bench Boards tab yet) ----
+if(!BENCH){
+ const t=mkDom(true);await sleep(50);
+ const tc=id=>t.d.getElementById(id),tcards=()=>[...t.d.querySelectorAll('#boards .card')].map(c=>c.textContent);
+ const sent=[],cmd={uuid:DBG_CMD,async writeValueWithResponse(v){sent.push(new TextDecoder().decode(v));}};
+ const r=mkBt('SEN-POC-200A'),old=mkBt('SEN-POC-F009');
+ const conn=r.gatt.connect.bind(r.gatt);   // the S11 board also serves the command characteristic
+ r.gatt.connect=async()=>{const g=await conn();return{getPrimaryService:async u=>{const s=await g.getPrimaryService(u);return{uuid:s.uuid,getCharacteristic:async c=>c===DBG_CMD?cmd:s.getCharacteristic(c)};}};};
+ t.bts.push(r,old);
+ click(tc('btnBt'));await sleep(30);click(tc('btnBt'));await sleep(30);
+ r.send('{"ev":"status","fw":"S11-0.12.0","id":"200A","role":"Remote","station":1,"up":5,"heap":100000,"ble":1}\n');
+ old.send('{"ev":"status","fw":"S10-0.11.0","id":"F009","role":"Remote","station":2,"up":5,"heap":100000,"ble":1}\n');
+ t.w.__poc.render();
+ const btn=[...t.d.querySelectorAll('#boards button')].filter(b=>b.textContent==='Update firmware');
+ const c200=tcards().find(c=>c.includes('200A')),c009=tcards().find(c=>c.includes('F009'));
+ chk('Update button only on the board that has the command characteristic (S11), not on S10',btn.length===1&&c200.includes('Update firmware')&&!c009.includes('Update firmware'));
+ t.w.confirm=()=>false;btn[0].dispatchEvent(new t.w.Event('pointerdown'));await sleep(20);
+ chk('cancelled confirm sends nothing',sent.length===0&&old.writes===0&&r.writes===0);
+ t.w.confirm=()=>true;btn[0].dispatchEvent(new t.w.Event('pointerdown'));await sleep(20);
+ chk('confirmed: exactly "ota" written to the command characteristic, nothing to the S10 board',sent.join('|')==='ota'&&old.writes===0);
+ r.send('{"ev":"ota","state":"starting","ssid":"SEN-OTA-200A","pw":"04711234","url":"http://192.168.4.1"}\n');t.w.__poc.render();
+ const co=tcards().find(c=>c.includes('200A'));
+ chk('card shows update state, hotspot, password and address',co.includes('restarting into update mode')&&co.includes('SEN-OTA-200A · password 04711234 · http://192.168.4.1'),co.slice(0,300));
+ r.send('{"ev":"ota","state":"failed","msg":"<b>x</b>"}\n');t.w.__poc.render();
+ chk('failed upload shown as text, old firmware kept',tcards().find(c=>c.includes('200A')).includes('FAILED: <b>x</b> (old firmware kept)')&&!t.d.querySelector('#boards b'));
+ r.send('{"ev":"boot","fw":"S11-0.12.0","id":"200A","role":"Remote","station":1,"reset":3}\n');t.w.__poc.render();
+ chk('next boot clears the update rows',!tcards().find(c=>c.includes('200A')).includes('SEN-OTA'));
+ tc('fNoisy').checked=false;tc('fNoisy').dispatchEvent(new t.w.Event('input'));
+ r.send('{"ev":"ygc_raw","r":[87,452,32767,32767,32767,0,9784,32767,0,32767,32767,342,264,264,32767]}\n');t.w.__poc.render();
+ chk('ygc_raw lines count as noisy (hidden when the frames box is unticked)',t.w.__poc.S.logs.some(l=>l.ev==='ygc_raw')&&![...t.d.querySelectorAll('#log .ln')].some(e=>e.textContent.includes('ygc_raw')));
+ chk('no page errors (V1.4.0 part)',t.w.errs.length===0,t.w.errs.join(' | '));
+}
 
 console.log('\nPASS '+pass+' / FAIL '+fail);
 process.exit(fail?1:0);

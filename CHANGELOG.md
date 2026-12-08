@@ -2,6 +2,19 @@
 
 `index.html` is always the current app; each version is kept alongside it for rollback.
 
+## POC Console V1.4.0 — 2026-12-08 (firmware S11: Update firmware over Wi-Fi)
+Standalone `POC_Console.html` only; the Test Bench (`index.html`) is unchanged.
+- **Update firmware** button on a board's card, shown only when that board is connected over Bluetooth or USB and
+  runs S11-0.12.0 or newer (it has the new command characteristic `5e4e0202…`). After an OK it sends `ota`; the
+  board restarts into its own hotspot `SEN-OTA-<id>`. The card shows the state, the hotspot, the 8-digit password
+  and `http://192.168.4.1`; the next boot clears it. Upload the `-update@0x10000.bin` there.
+- The button reacts on press (pointerdown), so the 300 ms redraw can't swallow the click.
+- `ygc_raw` lines (S11 YGC diagnostics, one per second) go with the "wind / tx / Calypso / YGC raw frames" box.
+- First write from this console: nothing is written to a board without the button + OK.
+- Tests: `pocconsoletest.js` on `POC_Console.html` 131/131 (7 new: button only on S11, cancel writes nothing,
+  exactly `ota` written, Wi-Fi rows, failed state as text, cleared on boot, ygc_raw filter; version checks no longer
+  hardcoded). `index.html` untouched: 133/133.
+
 ## Test Bench V2.2.0 — 2026-12-06 (Boards: statistics per sensor)
 - **New Sensors table** in the Boards tab, one row per wind sensor: a board with a Calypso and a YGC gets two rows
   (e.g. "S1 200A · Calypso B1F9A6" and "S1 200A · YGC"). Columns: role (main / second wind), source, readings in
