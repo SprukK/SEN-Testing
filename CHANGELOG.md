@@ -2,6 +2,14 @@
 
 `index.html` is always the current app; each version is kept alongside it for rollback.
 
+## Test Bench V2.3.2 + POC Console V1.4.1 — 2026-12-08 (update page link)
+- **Owner:** the console should link to the board's Wi-Fi update page. A board in update mode now has an **Upload**
+  row with **Open update page · 192.168.4.1** (new tab) and "join SEN-OTA-<id> first", while starting / ready /
+  receiving / failed; gone once done.
+- The link is always the fixed `http://192.168.4.1/` (the board's own hotspot), never an address sent by the board.
+- Tests: `pocconsoletest` 144/144 on index.html, 134/134 on POC_Console.html (link, fixed address against a hostile
+  `url`, hidden when done). All other suites as V2.3.1; Chromium 412 / 780 clean.
+
 ## Test Bench V2.3.1 — 2026-12-08 (Calypso speed is mph: converted to m/s)
 - **Bug (owner reference test):** the Calypso's `:WU` speeds are **mph**, not m/s, whatever unit its app is set to.
   CFM Master 8901 / 8906 and the YGC agreed at ≈ 4 m/s while the Calypsos read 9.2; every value ever logged sits on

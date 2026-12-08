@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SEN POC Console V1.4.0</title>
+<title>SEN POC Console V1.4.1</title>
 <link rel="icon" href="data:,">
 <style>
   :root { --bg:#0f1214; --panel:#171b1e; --line:#262c31; --ink:#e6e9eb; --dim:#8a949c; --ok:#4cc38a; --warn:#e5b64a; --bad:#ef6b5e; --acc:#5aa9e6; --rel:#b48cf2; }
@@ -62,7 +62,7 @@
 </head>
 <body>
 <header>
-  <h1>SEN POC Console <small id="ver">V1.4.0</small></h1>
+  <h1>SEN POC Console <small id="ver">V1.4.1</small></h1>
   <button class="pri" id="btnUsb">Connect USB…</button>
   <button class="pri" id="btnBt">Connect Bluetooth…</button>
   <button id="btnSaveLog">Save log</button>
@@ -119,7 +119,7 @@
 </main>
 <script>
 'use strict';
-const VERSION = 'V1.4.0';
+const VERSION = 'V1.4.1';
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
 const DBG_CMD = '5e4e0202-0000-4000-8000-5e4e5e4e0000';   // S11 firmware: write a text command, e.g. 'ota'
@@ -436,7 +436,14 @@ function otaBox(o, t) {
     failed: 'FAILED: ' + (o.msg || '') + ' (old firmware kept)', timeout: 'no upload, restarted', cancel: 'cancelled, restarted',
     wifi_failed: 'Wi-Fi failed, restarted' }[o.state] || o.state;
   kv(box, 'Update', st + ' · ' + fmtAge(t - o.t) + ' ago', o.state === 'failed' || o.state === 'wifi_failed' ? 'bad' : 'rel');
-  if (o.ssid && o.pw) kv(box, 'Wi-Fi', o.ssid + ' · password ' + o.pw + ' · ' + (o.url || 'http://192.168.4.1'));
+  if (o.ssid && o.pw) kv(box, 'Wi-Fi', o.ssid + ' · password ' + o.pw);
+  if (o.ssid && ['starting', 'ready', 'upload', 'failed'].includes(o.state)) {   // link to the board's upload page
+    const a = el('a', null, 'Open update page · 192.168.4.1');
+    a.href = 'http://192.168.4.1/';    // fixed: the board's own hotspot address, never text from the board
+    a.target = '_blank'; a.rel = 'noopener'; a.style.color = 'inherit'; a.style.fontWeight = '650';
+    const v = el('div', 'v'); v.append(a, el('span', 'dim', ' · join ' + o.ssid + ' first'));
+    box.append(el('div', 'k', 'Upload'), v);
+  }
   return box;
 }
 

@@ -403,7 +403,14 @@ chk('no Web Serial / Bluetooth: buttons off, reason shown',b2.d.getElementById(P
  chk('confirmed: exactly "ota" written to the command characteristic, nothing to the S10 board',sent.join('|')==='ota'&&old.writes===0);
  r.send('{"ev":"ota","state":"starting","ssid":"SEN-OTA-200A","pw":"04711234","url":"http://192.168.4.1"}\n');t.w.__poc.render();
  const co=tcards().find(c=>c.includes('200A'));
- chk('card shows update state, hotspot, password and address',co.includes('restarting into update mode')&&co.includes('SEN-OTA-200A · password 04711234 · http://192.168.4.1'),co.slice(0,300));
+ chk('card shows update state, hotspot and password',co.includes('restarting into update mode')&&co.includes('SEN-OTA-200A · password 04711234'),co.slice(0,300));
+ const lnk=[...t.d.querySelectorAll('#boards a')].find(a=>/Open update page/.test(a.textContent));
+ chk('V1.4.1: clickable link to the upload page, new tab, fixed address',lnk&&lnk.getAttribute('href')==='http://192.168.4.1/'&&lnk.target==='_blank'&&lnk.rel==='noopener'&&/join SEN-OTA-200A first/.test(lnk.parentNode.textContent));
+ r.send('{"ev":"ota","state":"ready","ssid":"SEN-OTA-200A","pw":"04711234","url":"javascript:alert(1)"}\n');t.w.__poc.render();
+ chk('a board-sent url is never used as the link',[...t.d.querySelectorAll('#boards a')].every(a=>a.getAttribute('href')==='http://192.168.4.1/'));
+ r.send('{"ev":"ota","state":"done","bytes":1}\n');t.w.__poc.render();
+ chk('no link once the update is done',![...t.d.querySelectorAll('#boards a')].some(a=>/Open update page/.test(a.textContent)));
+ r.send('{"ev":"ota","state":"ready","ssid":"SEN-OTA-200A","pw":"04711234","url":"http://192.168.4.1"}\n');t.w.__poc.render();
  r.send('{"ev":"ota","state":"failed","msg":"<b>x</b>"}\n');t.w.__poc.render();
  chk('failed upload shown as text, old firmware kept',tcards().find(c=>c.includes('200A')).includes('FAILED: <b>x</b> (old firmware kept)')&&!t.d.querySelector('#boards b'));
  r.send('{"ev":"boot","fw":"S11-0.12.0","id":"200A","role":"Remote","station":1,"reset":3}\n');t.w.__poc.render();
