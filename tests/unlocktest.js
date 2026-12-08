@@ -56,7 +56,7 @@ const du=dev=>dev.writes.filter(s=>s.startsWith(':DU')).map(s=>s.trim());
   ok(du(devs[0]).join('|')===T1,'unit #1 sends only its own token ('+du(devs[0]).join('|')+')');
   ok(du(devs[1]).join('|')===T2,'unit #2 sends only its own token ('+du(devs[1]).join('|')+')');
   ok(c1.textContent.includes('LIVE')&&c2.textContent.includes('LIVE'),'both known units LIVE at the same time');
-  ok(tileVal(c2,'Instant')==='3.4'&&tileVal(c2,'Direction')==='270','unit #2 wind tiles');
+  ok(tileVal(c2,'Instant')==='1.5'&&tileVal(c2,'Direction')==='270','unit #2 wind tiles (V2.3.1: 3.4 mph = 1.5 m/s)');
   ok(devs[0].writes.filter(s=>s.startsWith(':CC')).length>=1&&+tileVal(c1,':NA rejects')===0&&+tileVal(c2,':NA rejects')===0,'keepalive accepted after unlock (no :NA)');
   ok(du(devs[2]).join('|')===T1+'|'+T2&&c3.textContent.includes('LIVE'),'unlisted unit: fallback tries tokens until :AK');
   ok(logTxt.includes('add "WDOT-123456" to CAL_UNLOCK'),'fallback hit tells you to add the unit');
@@ -66,6 +66,9 @@ const du=dev=>dev.writes.filter(s=>s.startsWith(':DU')).map(s=>s.trim());
   ok(logTxt.includes('empty on first try, retried: 1 char(s)')&&tileVal(c2,'Battery 2A19')==='77','empty battery service retried, 2A19 subscribed');
   const steps=[...c2.querySelectorAll('.steps button')].map(b=>b.textContent);
   ok(steps[0]==='1 '+T2&&steps.length===7,'unit #2 step 1 button is its own token');
+  // V2.3.1: the Calypso streams mph text of its internal 0.1 m/s value; calMs must return that value exactly (0..60 m/s)
+  {let bad=0;for(let k=0;k<=600;k++){const mph=(Math.round(k*0.1*2.2369362920544*10)/10).toFixed(1);if(Math.round(w.calMs(mph)*10)!==k)bad++;}
+   ok(bad===0&&w.calMs('9.2')===4.1&&w.calMs('0.0')===0,'mph → m/s: 0..60 m/s grid round-trips exactly, 9.2 mph = 4.1 m/s ('+bad+' off)');}
   ok(/innerHTML/.test(html.replace(/\/\*[\s\S]*?\*\//g,''))===false,'no innerHTML sinks');
   console.log(fails?`\n${fails} FAILED`:'\nALL PASS');process.exit(fails?1:0);
 })().catch(e=>{console.error(e);process.exit(1)});

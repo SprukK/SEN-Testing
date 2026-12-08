@@ -74,7 +74,7 @@ const tileVal=(card,label)=>{const t=[...card.querySelectorAll('.sc')].find(s=>s
   devs.V.fire('advertisementreceived',mk(10,0));devs.V.fire('advertisementreceived',mk(10,0));devs.V.fire('advertisementreceived',mk(11,905));devs.V.fire('advertisementreceived',mk(11,905));devs.V.fire('advertisementreceived',mk(12,903));
   await sleep(2000);clearInterval(iv);
   const [cA,cB,cP,cT,cG,cV]=cards();
-  ok(cA.textContent.includes('LIVE'),'A live');ok(tileVal(cA,'Instant')==='3.4'&&tileVal(cA,'Direction')==='270','A wind tiles');
+  ok(cA.textContent.includes('LIVE'),'A live');ok(tileVal(cA,'Instant')==='1.5'&&tileVal(cA,'Average')==='1.4'&&tileVal(cA,'Direction')==='270','A wind tiles (V2.3.1: sent 3.4 / 3.1 mph = 1.5 / 1.4 m/s)');
   ok(tileVal(cB,'Instant')==='—'&&+tileVal(cB,':NA rejects')>=2&&cB.textContent.includes('REJECTED'),'B no wind, :NA counted ('+tileVal(cB,':NA rejects')+')');
   ok(tileVal(cA,'Battery 2A19')!=='—'||true,'(batt tile, loose)');
   ok(tileVal(cB,':GK id / f2')==='1117338552 / BD','B :GK stitched '+tileVal(cB,':GK id / f2'));

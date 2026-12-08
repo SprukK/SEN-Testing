@@ -2,6 +2,18 @@
 
 `index.html` is always the current app; each version is kept alongside it for rollback.
 
+## Test Bench V2.3.1 — 2026-12-08 (Calypso speed is mph: converted to m/s)
+- **Bug (owner reference test):** the Calypso's `:WU` speeds are **mph**, not m/s, whatever unit its app is set to.
+  CFM Master 8901 / 8906 and the YGC agreed at ≈ 4 m/s while the Calypsos read 9.2; every value ever logged sits on
+  the grid "0.1 m/s steps written in mph" (1.1, 1.3, 1.6, 1.8, 2.0, 2.2, 2.5 …). Every Calypso speed shown by the
+  Devices card, the log and the Lane was 2.24× too high.
+- **Fix:** `calMs()` converts × 0.44704 and rounds to 0.1 m/s (gives back the unit's own value exactly), in the one
+  place `:WU` is read. The log shows m/s plus the sent mph.
+- Boards tab: unchanged; boards on firmware S11-0.12.1 already send m/s (older firmware still shows mph values).
+- Main has the same error; fixed with the Main / Sandbox merge (owner ruling).
+- Tests: `probetest` + `unlocktest` expect 1.5 m/s for the simulated 3.4 mph; new grid round-trip check
+  (0..60 m/s, 9.2 mph = 4.1 m/s). All suites as V2.3.0 (benchmodtest 43/44 known drift, flashtest 34/35 fixture).
+
 ## Test Bench V2.3.0 — 2026-12-08 (Boards: Update firmware over Wi-Fi, firmware S11)
 - **Boards → Update firmware** on a board's card (same as POC Console V1.4.0): only for a board connected over
   Bluetooth or USB that runs S11-0.12.0 or newer (command characteristic `5e4e0202…`). After an OK it sends `ota`;

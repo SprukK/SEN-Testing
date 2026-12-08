@@ -6,7 +6,7 @@ Run all fifteen before every release. Install the test dependencies **outside** 
 npm install jsdom fake-indexeddb --prefix /tmp/jsdom
 ```
 
-| File | What it checks | Expected on V2.3.0 |
+| File | What it checks | Expected on V2.3.1 |
 |---|---|---|
 | `probetest.js` | Real-DOM (jsdom) click test against simulated devices running concurrently: two Calypsos (one streaming, one unlisted unit answering `:NA` to every known token), FX Pocket Pro, FX True Ballistic, FX Pocket V2 broadcast, generic device — handshake, shot parsing and stats, log filter, disconnect/reconnect, export. Recovered verbatim from the V1.1.0 build session (2026-10-18). | ALL PASS (25 checks) |
 | `capturetest.js` | Tabs + capture (V1.3.0, LAB-03): four tabs as one page (devices stay connected, tab remembered), status strip, FX angle-test session with markers, byte-change detection since the last marker, decoding unaffected, unticked devices not recorded, read all, GATT dump, stop, JSON + text export, never writes to a device, no HTML sinks | PASS 20 / FAIL 0 |

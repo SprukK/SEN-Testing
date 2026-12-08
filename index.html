@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0a0c0f">
-<title>SEN Test Bench V2.3.0</title>
+<title>SEN Test Bench V2.3.1</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="probe-icon-192.png">
 <link rel="apple-touch-icon" href="probe-icon-192.png">
@@ -154,7 +154,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 </style>
 </head>
 <body>
-<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.3.0</span></h1>
+<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.3.1</span></h1>
 <div class="sub">Testing, debugging and troubleshooting for the SEN platform: BLE devices (former Probe) and SEN boards over USB / Bluetooth (former POC Console). Device profiles: Calypso Mini (wind), FX Pocket Pro (chrono, GATT), FX True Ballistic (radar, GATT), FX Pocket V2/D1 (chrono, broadcast), LabRadar LX (chrono), Element Titan / Helix and AEA BC1500 (rangefinders), Generic (anything else). Chrome on Android or desktop, HTTPS only.</div>
 <div class="strip" id="strip" aria-label="Devices"></div>
 
@@ -1012,14 +1012,19 @@ function calTag(d){
   else if(d.st.idle){t.className='tag idle';t.textContent='IDLE · needs handshake';}
   else{t.className='tag';t.textContent=d.connected?'no data yet':'disconnected';}
 }
+// V2.3.1: :WU speeds are mph (0.1 mph text of the unit's internal 0.1 m/s value), whatever the Calypso app's unit
+// setting (reference test 2026-12-08: CFM Master 8901/8906 + YGC ≈ 4 m/s, Calypsos 9.2; every value ever logged sits
+// on that grid). × 0.44704 back to m/s; rounding to 0.1 m/s returns the unit's own value exactly (0..60 m/s checked).
+function calMs(x){return Math.round(parseFloat(x)*0.44704*10)/10;}
 function calSentence(d,s){
   const t=d.ui.cal&&d.ui.cal.t;
   if(s.startsWith(':WU')){
     const f=s.split(',');
     if(f.length>=5&&f[1]==='2'){
-      if(t){t.spd.v.textContent=parseFloat(f[2]).toFixed(1);t.avg.v.textContent=parseFloat(f[3]).toFixed(1);t.dir.v.textContent=Math.round(parseFloat(f[4]));}
-      d.st.lastWu=Date.now();d.st.wind={avg:parseFloat(f[3]),dir:parseFloat(f[4]),t:d.st.lastWu};calBump(d,'wu');calTag(d);
-      log(d,'  → :WU inst='+f[2]+' avg='+f[3]+' dir='+f[4]+' ('+f.length+' fields)','wu');
+      const inst=calMs(f[2]),avg=calMs(f[3]);   // V2.3.1: the unit streams mph
+      if(t){t.spd.v.textContent=inst.toFixed(1);t.avg.v.textContent=avg.toFixed(1);t.dir.v.textContent=Math.round(parseFloat(f[4]));}
+      d.st.lastWu=Date.now();d.st.wind={avg,dir:parseFloat(f[4]),t:d.st.lastWu};calBump(d,'wu');calTag(d);
+      log(d,'  → :WU inst='+inst.toFixed(1)+' avg='+avg.toFixed(1)+' m/s (sent '+f[2]+' / '+f[3]+' mph) dir='+f[4]+' ('+f.length+' fields)','wu');
     }else log(d,'  → :WU non-standard ('+f.length+' fields): '+s,'hl');
   }else if(s.startsWith(':GK')){
     const f=s.split(',');if(f.length>=3)calGK(d,f[1],f[2]);else{d.st.pendingGK=f[1]||'';}
@@ -1987,7 +1992,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 <script>
 (() => {   // ===== Boards (former SEN POC Console V1.3.0), own scope =====
 'use strict';
-const VERSION = 'V2.3.0';   // Test Bench version (Boards = former POC Console V1.3.0)
+const VERSION = 'V2.3.1';   // Test Bench version (Boards = former POC Console V1.3.0)
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
 const DBG_CMD = '5e4e0202-0000-4000-8000-5e4e5e4e0000';   // S11 firmware: write a text command, e.g. 'ota'
