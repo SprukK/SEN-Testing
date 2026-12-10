@@ -1,12 +1,12 @@
 # SEN Test Bench (Lab, former BLE Probe) tests
 
-Run all fifteen before every release. Install the test dependencies **outside** the repo so no `node_modules` gets committed:
+Run all sixteen before every release. Install the test dependencies **outside** the repo so no `node_modules` gets committed:
 
 ```bash
 npm install jsdom fake-indexeddb --prefix /tmp/jsdom
 ```
 
-| File | What it checks | Expected on V2.3.2 |
+| File | What it checks | Expected on V2.4.0 |
 |---|---|---|
 | `probetest.js` | Real-DOM (jsdom) click test against simulated devices running concurrently: two Calypsos (one streaming, one unlisted unit answering `:NA` to every known token), FX Pocket Pro, FX True Ballistic, FX Pocket V2 broadcast, generic device — handshake, shot parsing and stats, log filter, disconnect/reconnect, export. Recovered verbatim from the V1.1.0 build session (2026-10-18). | ALL PASS (25 checks) |
 | `capturetest.js` | Tabs + capture (V1.3.0, LAB-03): four tabs as one page (devices stay connected, tab remembered), status strip, FX angle-test session with markers, byte-change detection since the last marker, decoding unaffected, unticked devices not recorded, read all, GATT dump, stop, JSON + text export, never writes to a device, no HTML sinks | PASS 20 / FAIL 0 |
@@ -22,6 +22,7 @@ npm install jsdom fake-indexeddb --prefix /tmp/jsdom
 | `benchtest.js` | Test Bench V2.0.0: Probe + Boards in one page (no duplicate ids, versions agree, tab bar, Boards system lines in the shared Log) and the Command tab against a simulated SEN board on USB (writable port that records bytes) and simulated BLE devices — targets (USB board + every writable characteristic, not notify-only), nothing written without Send + "Allow writes", tick cleared on target change, `\n` / `\r\r` / none defaults, hex + bad hex, BLE write to the chosen characteristic and write type, per-target log with replies, Clear view, history sanitised, disconnects drop targets, zero writes to the unknown device, no HTML sinks | PASS 28 / FAIL 0 |
 | `sensortest.js` | Test Bench V2.2.0 Boards → Sensors: one row per wind sensor (Calypso and YGC on one board = two rows), lines in firmware S10-0.11.0 formats with a test-driven clock; statistics vs an independent calculation (vector mean speed + direction across north, scalar mean, lull / gust, SD, steadiness, rate), YGC counted only when its ok counter rises, no double counting direct + Hub, fallback to the Hub, gaps, health per sensor, Calypso-vs-YGC comparison, window, Reset, Clear | PASS 24 / FAIL 0 |
 | `flashtest.js` | Flash tab V2.0.0: the built-in esptool-js 0.7.1 against simulated ESP32 boards written from the esptool serial-protocol spec (SLIP; ROM: SYNC, security info / chip id, registers, eFuse MAC, stub upload + OHAI; stub: baud change, compressed write with sequence + checksum checks inflated by Node zlib into an 8 MB flash, MD5 by Node crypto; USB-Serial-JTAG reset model; Chrome-like port open/close rules). Uses the real S10-0.11.0 images: update byte-exact at 0x10000 with NVS + bootloader untouched and (V2.3.0) the otadata 0xE000–0xFFFF blanked on two boards (one released from Boards first, both reopened after), 921600 baud, restart into firmware; full 8 MB image byte-exact only after the erase tick; manual address override; ESP32-C3 refused before writing; dead board, corrupted write (MD5) fail alone and the next board is still flashed; not-an-image file; no USB serial (phone) | PASS 35 / FAIL 0 |
+| `knobtest.js` | Knob tab (V2.4.0, SEN Companion firmware C2-0.2.0): simulated knob — pairing on the first STATE read (once; refused code → error, nothing written), firmware without the service, INFO text, tiles (distance, table in use, battery), DEMO table decoded by an independent decoder (29 rows, 100 m = U 2.89 / R 0.34, negatives kept, = the firmware's own DEMO in `fixtures/companion-demo.json`), session distance snapped to the nearest row, test pattern scale and signs, knob turns live, bad input / malformed STATE, two sends never overlap, disconnect / reconnect without a new pairing or a second listener, encoder limits, no HTML sinks | PASS 42 / FAIL 0 |
 | `maindatatest.js` | CORE-09 (V1.2.0): the real Lab page and the real Main calculator in two jsdom windows sharing one IndexedDB — no Main data → message and no database created; Main saves → identical counts and active session; Main's data unchanged and no upgrade blocked; chrono average vs profile MV; re-read on return; localStorage fallback; newer schema refused; unreadable data reported | PASS 13 / FAIL 0 |
 
 ```bash
@@ -38,6 +39,7 @@ NODE_PATH=/tmp/jsdom/node_modules node hubtest.js ../index.html
 NODE_PATH=/tmp/jsdom/node_modules node pocconsoletest.js ../index.html
 NODE_PATH=/tmp/jsdom/node_modules node benchtest.js ../index.html
 NODE_PATH=/tmp/jsdom/node_modules node sensortest.js ../index.html
+NODE_PATH=/tmp/jsdom/node_modules node knobtest.js ../index.html
 # needs a checkout of SprukK/SEN-Backup next to this repo (real firmware images)
 NODE_PATH=/tmp/jsdom/node_modules node flashtest.js ../index.html ../../sen-backup/firmware/S10-0.11.0
 # needs a checkout of SprukK/SEN-Balistic-Calculator next to this repo

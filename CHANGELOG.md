@@ -2,6 +2,22 @@
 
 `index.html` is always the current app; each version is kept alongside it for rollback.
 
+## Test Bench V2.4.0 — 2026-12-10 (Knob tab: SEN Companion phone link, knob firmware C2-0.2.0)
+- **New Knob tab** for the SEN Companion (Waveshare ESP32-S3 round knob). Owner go 2026-12-10 ("go plus 3"):
+  the link is proven in Lab first (LAB-07); Main V2.20.0 builds the table from the real session later.
+- **Connect knob…** (chooser: `SEN-Companion…` or service `5e4e0400…`). First use pairs: the knob shows a 6-digit
+  code, the phone's prompt takes it; the bond is kept. Firmware text from INFO, then STATE read + notify.
+- **Send DEMO table** (Queen .25 G7 0.128, 280 m/s, 3 m/s from the right, 10–150 m every 5 m, Main V2.19.1 solver,
+  same numbers as the knob's own DEMO) and **Send test pattern** (10–300 m every 10 m, U d/100 and L d/1000 mrad:
+  checks scale and signs end to end). Optional session distance; the knob snaps to the nearest row.
+- Tiles: knob distance (live as the knob turns), table in use, battery (V, unverified divider), age of the last report.
+- One GATT operation at a time; one STATE listener per characteristic (Chrome reuses it on reconnect).
+- Protocol: SEN-Companion-BLE-Handoff-V1.md (Project knowledge). Text only, no HTML sinks.
+- Tests: new `knobtest.js` 42/42 (simulated knob with pairing, refused code, old firmware, Chrome-like overlap
+  rejection, independent TABLE decoder, DEMO rows = the firmware's table via `fixtures/companion-demo.json`).
+  All other suites as V2.3.2 (benchmodtest 43/44 known drift; flashtest not run: needs the SEN-Backup images,
+  Flash tab untouched). Chromium 412 / 780: no sideways scroll, no page errors, 9 tab labels fit.
+
 ## Test Bench V2.3.2 + POC Console V1.4.1 — 2026-12-08 (update page link)
 - **Owner:** the console should link to the board's Wi-Fi update page. A board in update mode now has an **Upload**
   row with **Open update page · 192.168.4.1** (new tab) and "join SEN-OTA-<id> first", while starting / ready /
