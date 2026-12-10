@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SEN POC Console V1.4.1</title>
+<title>SEN POC Console V1.6.0</title>
 <link rel="icon" href="data:,">
 <style>
   :root { --bg:#0f1214; --panel:#171b1e; --line:#262c31; --ink:#e6e9eb; --dim:#8a949c; --ok:#4cc38a; --warn:#e5b64a; --bad:#ef6b5e; --acc:#5aa9e6; --rel:#b48cf2; }
@@ -62,7 +62,7 @@
 </head>
 <body>
 <header>
-  <h1>SEN POC Console <small id="ver">V1.4.1</small></h1>
+  <h1>SEN POC Console <small id="ver">V1.6.0</small></h1>
   <button class="pri" id="btnUsb">Connect USB…</button>
   <button class="pri" id="btnBt">Connect Bluetooth…</button>
   <button id="btnSaveLog">Save log</button>
@@ -108,7 +108,7 @@
     <label>Board <select id="fBoard"><option value="">all</option></select></label>
     <label><input type="checkbox" id="fErr"> errors &amp; warnings only</label>
     <label><input type="checkbox" id="fStatus"> status lines</label>
-    <label><input type="checkbox" id="fNoisy" checked> wind / tx / Calypso / YGC raw frames</label>
+    <label><input type="checkbox" id="fNoisy" checked> wind / tx / Calypso frames</label>
     <label><input type="checkbox" id="fRelay"> relay only</label>
     <label><input type="checkbox" id="fRaw"> raw JSON</label>
     <input type="search" id="fText" placeholder="search">
@@ -119,7 +119,7 @@
 </main>
 <script>
 'use strict';
-const VERSION = 'V1.4.1';
+const VERSION = 'V1.6.0';
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
 const DBG_CMD = '5e4e0202-0000-4000-8000-5e4e5e4e0000';   // S11 firmware: write a text command, e.g. 'ota'
@@ -128,7 +128,7 @@ const STALE_MS = 5000, LOG_KEEP = 50000, LOG_SHOW = 2000, LINE_CAP = 8000, TIMIN
 const CALM = 0.2, SLOT_W = 150;
 const RESET = ['unknown', 'power-on', 'external pin', 'software', 'PANIC', 'interrupt watchdog', 'task watchdog',
   'watchdog', 'deep sleep', 'BROWNOUT', 'SDIO', 'USB', 'JTAG', 'eFuse', 'power glitch', 'CPU lockup'];
-const NOISY = new Set(['wind', 'wu', 'tx', 'ygc_raw']);
+const NOISY = new Set(['wind', 'wu', 'tx', 'ygc_raw', 'mag']);
 const RELAY_WIN = 60000, PATH_MS = 3000;   // relay table window; 'path now' looks at the last 3 s
 const SETTLE_N = 30;   // firmware S6-0.7.1: a position counts once 30 fixes are averaged at HDOP <= 2
 
@@ -158,7 +158,7 @@ function board(id) {
 // ---------------- line handling (shared by USB and Bluetooth) ----------------
 function lineLevel(ev, obj) {
   if (!ev) return 'raw';
-  if (ev === 'cal_err' || (ev === 'boot' && [4, 5, 6, 7, 9, 14, 15].includes(obj.reset)) ||
+  if (ev === 'cal_err' || (ev === 'compass' && !(obj.mag && obj.acc)) || (ev === 'boot' && [4, 5, 6, 7, 9, 14, 15].includes(obj.reset)) ||
       (ev === 'radio' && obj.status !== 0) || (ev === 'log' && obj.lvl === 'error')) return 'err';
   if ((ev === 'wind' && obj.via) || (ev === 'tx' && Array.isArray(obj.rel) && obj.rel.length) || ev === 'relay_plan' || ev === 'recovered' || ev === 'test_drop') return 'rel';
   if (ev === 'rx_foreign' || (ev === 'log' && obj.lvl === 'warn') || (ev === 'tx' && obj.ok === false) || ev === 'power_off') return 'wrn';
@@ -205,6 +205,17 @@ function handleLine(src, text, t = now()) {
     const b = board(src.boardId);
     b.ota = null;
     b.boots++; b.lastBoot = { t, reset: obj.reset, charge: obj.charge }; b.role = obj.role; b.station = obj.station; b.fw = obj.fw;
+  } else if (ev === 'compass' && src.boardId) {             // S12: what the compass chips answered at boot
+    board(src.boardId).compass = obj;
+  } else if (ev === 'mag' && src.boardId) {                 // S12: raw magnetometer (µT) + accelerometer (g), 2 Hz
+    const b = board(src.boardId);
+    b.mag = { t, ...obj };
+    if (Array.isArray(obj.m)) {
+      if (!b.magRange) b.magRange = { min: [...obj.m], max: [...obj.m], n: 0 };
+      const r = b.magRange;
+      for (let i = 0; i < 3; i++) { r.min[i] = Math.min(r.min[i], obj.m[i]); r.max[i] = Math.max(r.max[i], obj.m[i]); }
+      r.n++;
+    }
   } else if (ev === 'wu' && src.boardId) {
     board(src.boardId).lastWu = { t, inst: Number(obj.inst), dir: Number(obj.dir) };
   } else if (ev === 'wind') {
@@ -284,7 +295,7 @@ async function connectUsb() {
 async function connectBt() {
   let dev;
   try {
-    dev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'SEN-' }], optionalServices: [DBG_SVC, HUB_SVC] });
+    dev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'SEN-' }], optionalServices: [DBG_SVC, HUB_SVC, OTA_SVC] });
   } catch (e) { return; }
   const src = addSource('bt', 'BT ' + (dev.name || '?'));
   const feed = makeLineReader(src);
@@ -297,6 +308,8 @@ async function connectBt() {
     await chr.startNotifications();
     try { const cmd = await svc.getCharacteristic(DBG_CMD); src.send = text => cmd.writeValueWithResponse(new TextEncoder().encode(text)); }
     catch (e) { src.send = null; }                       // firmware before S11: no command characteristic
+    try { const os = await gatt.getPrimaryService(OTA_SVC); src.ota = { ctrl: await os.getCharacteristic(OTA_CTRL), data: await os.getCharacteristic(OTA_DATA) }; }
+    catch (e) { src.ota = null; }                        // firmware before S13: no Bluetooth update
     src.connected = true;
     sysLine(src, 'Bluetooth connected, log stream on');
   };
@@ -339,16 +352,27 @@ function renderBoard(b, t) {
     bs.append(badge((kind === 'lora' ? 'LoRa' : kind.toUpperCase()) + ' ' + fmtAge(age), age < STALE_MS ? 'on' : 'warn'));
   }
   if (b.fw) bs.append(badge(b.fw));
-  const cmdSrc = S.sources.find(s => s.connected && s.send && s.boardId === b.id);
-  if (cmdSrc) {                                            // S11: pointerdown, so the 300 ms redraw can't swallow it
+  const otaSrc = S.sources.find(s => s.connected && s.ota && s.boardId === b.id);
+  const cmdSrc = otaSrc ? null : S.sources.find(s => s.connected && s.send && s.boardId === b.id);
+  if (otaSrc && !(b.upd && (b.upd.state === 'send' || b.upd.state === 'fetch'))) {   // S13: signed update over Bluetooth
     const u = el('button', null, 'Update firmware');
-    u.title = 'Board restarts into update mode: its own Wi-Fi hotspot, upload page at 192.168.4.1';
+    u.title = 'Newest signed firmware from the SEN-Testing site, sent over this Bluetooth link';
+    u.addEventListener('pointerdown', () => startBleUpdate(b, otaSrc));
+    const f = el('button', null, 'From file…');
+    f.title = 'Send a -signed.bin file from this computer';
+    f.addEventListener('pointerdown', () => pickFirmwareFile(b, otaSrc));
+    bs.append(u, f);
+  } else if (cmdSrc) {                                     // S11/S12: pointerdown, so the 300 ms redraw can't swallow it
+    const u = el('button', null, 'Update firmware');
+    u.title = 'S11/S12 firmware: board restarts into update mode, its own Wi-Fi hotspot, upload page at 192.168.4.1';
     u.addEventListener('pointerdown', () => startOta(b, cmdSrc));
     bs.append(u);
   }
   top.append(bs);
   card.append(top);
   if (b.ota) card.append(otaBox(b.ota, t));
+  const slot = st && st.slot;                              // S13: "trial" / "kept" / "rolled_back" / "usb"
+  if (b.upd || slot === 'trial' || slot === 'rolled_back') card.append(updBox(b.upd, slot, t));
 
   // wind: own Calypso (direct) or as relayed by the Hub
   let w = null;
@@ -413,6 +437,7 @@ function renderBoard(b, t) {
     const tot = hub.rx + hub.lost;
     kv(box, 'At Hub', Math.round(hub.rssi) + ' dBm · SNR ' + Number(hub.snr).toFixed(1) + ' · loss ' + (tot ? (hub.lost * 100 / tot).toFixed(1) : '0') + ' % · ' + fmtAge(hub.age) + (hub.dup ? ' · DUPLICATE station no.' : ''), hub.dup || hub.age > 3000 ? 'bad' : '');
   }
+  compassRows(box, b, t);
   const hubB = [...S.boards.values()].find(x => x.role === 'hub' && x.pos);
   if (b.pos && hubB && b !== hubB) { const r = distBear(hubB.pos, b.pos); kv(box, 'Position', fmtM(r.d) + ' @ ' + fmtBrg(r.brg) + ' from Hub'); }
   else if (b.pos) kv(box, 'Position', b.pos.lat.toFixed(6) + ', ' + b.pos.lon.toFixed(6));
@@ -422,6 +447,32 @@ function renderBoard(b, t) {
   if (!st && !hub) kv(box, 'State', 'no data for ' + fmtAge(t - lastAny), 'warn');
   card.append(box);
   return card;
+}
+
+// S12: compass step 1, raw chip axes. Tilt = which chip axis gravity runs along, and how far off it is.
+const AX = ['X', 'Y', 'Z'];
+function fmtVec(v, d) { return AX.map((a, i) => a + ' ' + v[i].toFixed(d)).join(' · '); }
+function compassRows(box, b, t) {
+  const c = b.compass;
+  if (c && (!c.mag || !c.acc)) kv(box, 'Compass', (c.mag ? '' : 'magnetometer: ' + c.magErr + ' ') + (c.acc ? '' : 'accelerometer: ' + c.accErr), 'bad');
+  const m = b.mag;
+  if (!m || t - m.t > STALE_MS) return;
+  if (Array.isArray(m.m)) kv(box, 'Mag µT', fmtVec(m.m, 1) + ' · |B| ' + Number(m.b).toFixed(1) + (m.ovf ? ' · OVERFLOW' : ''), m.ovf || m.err ? 'bad' : '');
+  else kv(box, 'Mag µT', 'no sample' + (m.err ? ' · I2C errors ' + m.err : ''), 'warn');
+  if (Array.isArray(m.a)) {
+    const g = Math.hypot(...m.a), k = m.a.map(Math.abs).indexOf(Math.max(...m.a.map(Math.abs)));
+    const off = Math.acos(Math.min(1, Math.abs(m.a[k]) / g)) * 180 / Math.PI;
+    kv(box, 'Accel g', fmtVec(m.a, 3) + ' · up = ' + (m.a[k] > 0 ? '+' : '−') + AX[k] + ', ' + off.toFixed(1) + '° off');
+  }
+  const r = b.magRange;
+  if (r) {
+    const row = el('div', 'v dim', 'turn range ' + AX.map((a, i) => a + ' ' + r.min[i].toFixed(1) + '…' + r.max[i].toFixed(1) +
+      ' (' + (r.max[i] - r.min[i]).toFixed(1) + ')').join(' · ') + ' · ' + r.n + ' samples ');
+    const btn = el('button', null, 'Reset');
+    btn.addEventListener('pointerdown', () => { b.magRange = null; });
+    row.append(btn);
+    box.append(el('div', 'k', ''), row);
+  }
 }
 
 // S11: firmware update over Wi-Fi
@@ -444,6 +495,138 @@ function otaBox(o, t) {
     const v = el('div', 'v'); v.append(a, el('span', 'dim', ' · join ' + o.ssid + ' first'));
     box.append(el('div', 'k', 'Upload'), v);
   }
+  return box;
+}
+
+// S13: signed firmware update over Bluetooth (firmware S13 or newer). The board checks the file's signature against
+// the owner's key before it switches over; this page only fetches the newest signed file and sends it.
+const OTA_SVC = '5e4e0300-0000-4000-8000-5e4e5e4e0000';
+const OTA_CTRL = '5e4e0301-0000-4000-8000-5e4e5e4e0000';   // write "begin <bytes>" / "abort"; notify ready, ack, ok, err
+const OTA_DATA = '5e4e0302-0000-4000-8000-5e4e5e4e0000';   // write without response: the signed file, in order
+const FW_MANIFEST = 'https://sprukk.github.io/SEN-Testing/firmware/manifest.json';
+const OTA_WINDOW = 8192;                                    // bytes in flight past the board's last "ack"
+const OTA_ERR = { 'bad size': 'file size not accepted', busy: 'another computer is updating this board',
+  'not app image': 'not a station app image', 'not signed': 'file is not signed (use a -signed.bin file)',
+  'bad trailer': 'signature block damaged', 'bad signature': 'signature does not match your key',
+  'link lost': 'Bluetooth link lost', 'too fast': 'sent too fast', timeout: 'board got no data for 15 s', cancelled: 'cancelled' };
+const fwParts = v => (String(v).match(/^S(\d+)-(\d+)\.(\d+)\.(\d+)$/) || []).slice(1).map(Number);
+const hexOf = buf => [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, '0')).join('');
+
+async function fetchFirmware() {
+  const r = await fetch(FW_MANIFEST, { cache: 'no-store' });
+  if (!r.ok) throw new Error('firmware list: HTTP ' + r.status);
+  const s = (await r.json() || {}).station;
+  if (!s || !fwParts(s.version).length || typeof s.file !== 'string' || !/^[\w.@-]+-signed\.bin$/.test(s.file) ||
+      !Number.isInteger(s.bytes) || !/^[0-9a-f]{64}$/.test(s.sha256)) throw new Error('firmware list not understood');
+  const f = await fetch(new URL(s.file, FW_MANIFEST).href, { cache: 'no-store' });
+  if (!f.ok) throw new Error('firmware file: HTTP ' + f.status);
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  if (bytes.length !== s.bytes || hexOf(await crypto.subtle.digest('SHA-256', bytes)) !== s.sha256)
+    throw new Error('download damaged (size / SHA-256 differ from the list)');
+  return { version: s.version, name: s.file, bytes };
+}
+
+// Sends one signed file; resolves when the board says "ok" (it restarts by itself 1.5 s later).
+async function bleOtaSend(ota, bytes, progress) {
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  let acked = 0, last = '';
+  const onNote = ev => {
+    const v = ev.target.value, s = dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    if (s.startsWith('ack ')) acked = Math.max(acked, Number(s.slice(4)) || 0); else last = s;
+  };
+  const check = () => { if (last.startsWith('err ')) throw new Error(OTA_ERR[last.slice(4)] || last.slice(4)); };
+  const until = async (cond, ms, why) => {
+    for (const t0 = Date.now(); ; await new Promise(r => setTimeout(r, 20))) {
+      check(); if (cond()) return; if (Date.now() - t0 > ms) throw new Error(why);
+    }
+  };
+  ota.ctrl.addEventListener('characteristicvaluechanged', onNote);
+  try {
+    await ota.ctrl.startNotifications();
+    try { await ota.ctrl.writeValueWithResponse(enc.encode('begin ' + bytes.length)); }   // first time: pairing
+    catch (e) {
+      throw new Error(/auth|encrypt|pair|secur/i.test(e.message)
+        ? 'not paired: type the 6-digit code from the board\'s screen when the computer asks (' + e.message + ')' : e.message);
+    }
+    await until(() => last === 'ready', 10000, 'board did not start the update');
+    let size = 240, sent = 0;
+    while (sent < bytes.length) {
+      check();
+      if (sent - acked > OTA_WINDOW) { await until(() => sent - acked <= OTA_WINDOW, 10000, 'board stopped answering'); continue; }
+      const part = bytes.subarray(sent, sent + size);
+      try { await ota.data.writeValueWithoutResponse(part); }
+      catch (e) { if (sent === 0 && size > 20) { size = size > 128 ? 128 : 20; continue; } throw e; }   // small MTU
+      sent += part.length;
+      progress(sent);
+    }
+    await until(() => last === 'ok', 20000, 'no answer after the last byte');
+  } catch (e) {
+    if (!last.startsWith('err ')) { try { await ota.ctrl.writeValueWithResponse(enc.encode('abort')); } catch (_) {} }
+    throw e;
+  } finally {
+    ota.ctrl.removeEventListener('characteristicvaluechanged', onNote);
+  }
+}
+
+async function startBleUpdate(b, src) {
+  if (b.upd && b.upd.state === 'send') return;
+  b.upd = { state: 'fetch', t: Date.now() };
+  let fw;
+  try { fw = await fetchFirmware(); }
+  catch (e) { b.upd = { state: 'failed', msg: e.message, t: Date.now() }; sysLine(src, 'Update: ' + e.message, 'err'); return; }
+  const same = b.fw === fw.version;
+  const cur = fwParts(b.fw), nxt = fwParts(fw.version), d = nxt.map((x, i) => x - cur[i]).find(x => x);
+  const older = !same && cur.length && d < 0;
+  if (!confirm((same ? b.id + ' already runs ' + fw.version + '. Send it again?' : 'Update ' + b.id + ' from ' + (b.fw || '?') +
+      ' to ' + fw.version + (older ? ' (OLDER than the board\'s)' : '') + '?') + UPD_NOTE)) { b.upd = null; return; }
+  sendUpdate(b, src, fw);
+}
+
+function pickFirmwareFile(b, src) {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = '.bin';
+  inp.addEventListener('change', async () => {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    if (!confirm('Send ' + f.name + ' to ' + b.id + '?' + UPD_NOTE)) return;
+    sendUpdate(b, src, { version: f.name, name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
+  });
+  inp.click();
+}
+const UPD_NOTE = '\n\nThe board keeps working while the file comes in (about 1–2 min), checks your signature, then restarts.' +
+  '\nFirst time from this computer: it asks for a 6-digit code shown on the board\'s screen.' +
+  '\nIf the new firmware fails in its first minute, the board goes back to the old one.';
+
+async function sendUpdate(b, src, fw) {
+  b.upd = { state: 'send', version: fw.version, sent: 0, total: fw.bytes.length, t0: Date.now(), t: Date.now() };
+  sysLine(src, 'Update: sending ' + fw.name + ' (' + fw.bytes.length + ' bytes) to ' + b.id);
+  try {
+    await bleOtaSend(src.ota, fw.bytes, n => { b.upd.sent = n; b.upd.t = Date.now(); });
+    b.upd = { state: 'done', version: fw.version, t: Date.now() };
+    sysLine(src, 'Update: ' + b.id + ' checked the signature and is restarting on ' + fw.version);
+    setTimeout(() => { if (!src.connected && src.reconnect) src.reconnect(); }, 8000);
+  } catch (e) {
+    b.upd = { state: 'failed', msg: e.message, t: Date.now() };
+    sysLine(src, 'Update FAILED on ' + b.id + ': ' + e.message + ' (old firmware kept)', 'err');
+  }
+}
+
+function updBox(u, slot, t) {
+  const box = el('div', 'kv');
+  if (u) {
+    let txt = u.state, cls = 'rel';
+    if (u.state === 'fetch') txt = 'getting the newest signed firmware…';
+    if (u.state === 'send') {
+      const s = (u.t - u.t0) / 1000, kbs = s > 0 ? u.sent / 1024 / s : 0;
+      txt = 'sending ' + u.version + ' · ' + Math.floor(u.sent * 100 / u.total) + ' % · ' + kbs.toFixed(1) + ' kB/s' +
+        (u.sent ? '' : ' · if the computer asks for a code, type the 6 digits on the board\'s screen');
+    }
+    if (u.state === 'done') txt = u.version + ' accepted, board restarting · ' + fmtAge(t - u.t) + ' ago';
+    if (u.state === 'failed') { txt = 'FAILED: ' + u.msg + ' (old firmware kept)'; cls = 'bad'; }
+    kv(box, 'Update', txt, cls);
+  }
+  if (slot === 'trial') kv(box, 'Firmware', 'on trial: kept after 60 s running, a crash or power-off before that goes back to the old one', 'rel');
+  if (slot === 'rolled_back') kv(box, 'Firmware', 'last update ROLLED BACK: the board runs the previous firmware', 'bad');
   return box;
 }
 
@@ -549,6 +732,8 @@ function summary(l) {
     case 'boot': return 'BOOT ' + o.fw + ' · ' + o.role + (o.role === 'remote' ? ' S' + o.station : '') + ' · reset: ' + (RESET[o.reset] || o.reset) + ' · charge settings ' + (o.charge ? 'applied' : 'NOT applied') + ' · Calypso ' + (o.cal || 'none') + (o.ygc ? ' · YGC' + (o.ygc === 2 ? ' (TX/RX swapped)' : '') : '');
     case 'radio': return 'LoRa radio ' + (o.status === 0 ? 'OK' : 'ERROR ' + o.status) + ' · ' + o.freq + ' MHz SF' + o.sf + (o.dbm !== undefined ? ' · ' + o.dbm + ' dBm' : '');
     case 'log': return o.tag + ': ' + o.msg;
+    case 'compass': return 'COMPASS magnetometer ' + (o.mag ? 'OK' : 'FAILED: ' + o.magErr) + ' · accelerometer ' + (o.acc ? 'OK' : 'FAILED: ' + o.accErr);
+    case 'mag': return 'mag ' + (Array.isArray(o.m) ? o.m.join(' / ') + ' µT |B| ' + o.b : 'no sample') + ' · acc ' + (Array.isArray(o.a) ? o.a.join(' / ') + ' g' : '—') + (o.ovf ? ' · overflow ' + o.ovf : '') + (o.err ? ' · I2C errors ' + o.err : '');
     case 'power_key': return o.state === 'hold' ? 'PWR held: powering off unless released' : 'PWR released: power-off cancelled';
     case 'power_off': return 'POWER OFF (PWR button) at ' + (o.mv / 1000).toFixed(2) + ' V, up ' + o.up + ' s';
     case 'relay_plan': return 'RELAY PLAN · ' + planText(o.need, o.plan);

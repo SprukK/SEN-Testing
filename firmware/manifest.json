@@ -1,0 +1,8 @@
+{
+  "station": {
+    "version": "S13-0.14.2",
+    "file": "SEN-Wind-POC-S13-0.14.2-signed.bin",
+    "bytes": 854192,
+    "sha256": "24bb31516c74b9c1a47f11d7ff7a97e395433445f1f90b98f212b31dc0ccab9d"
+  }
+}

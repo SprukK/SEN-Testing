@@ -2,6 +2,26 @@
 
 `index.html` is always the current app; each version is kept alongside it for rollback.
 
+## Test Bench V2.5.0 + POC Console V1.6.0 — 2026-12-10 (signed firmware update over Bluetooth, firmware S13)
+- `firmware/`: signed S13-0.14.0 and S13-0.14.2 (YGC power fixes); `manifest.json` points at S13-0.14.2.
+- **Owner:** the Wi-Fi update must be more secure and easier. Boards on firmware S13-0.14.0 or newer now get
+  **Update firmware** (one click) and **From file…** on their card when connected over Bluetooth:
+  - Update firmware fetches `firmware/manifest.json` and the signed file it names from this site, checks size and
+    SHA-256, asks once (versions, pairing code, rollback), then sends the file over the Bluetooth link
+    (service `5e4e0300…`, at most 8 kB past the board's last ack; 20-byte writes when the link's packets are small).
+  - The board itself checks the signature against the owner's key and refuses anything else; the page only transports.
+  - First time from a computer: it asks for the 6-digit code on the board's screen. A refused pairing is named as such.
+  - Card rows: progress (% and kB/s), accepted / FAILED with the board's reason, "on trial" for the first minute after
+    an update, "ROLLED BACK" when the board went back to its previous firmware (status `slot`).
+- Boards on S11/S12 keep the Wi-Fi **Update firmware** button; that is how they get S13 (one last time).
+- POC Console V1.5.0 (compass step 1, from the compass work) is rebuilt on V1.4.1 so the update-page link and the
+  `ygc_raw` noise filter from V1.4.1 are back; V1.6.0 builds on it.
+- Command tab note: S13 has no `ota` command.
+- Tests: `pocconsoletest` 167/167 on index.html (count updated below), 157/157 on POC_Console.html (new S13 block: simulated S13 board,
+  exact bytes, flow window, progress, trial / rolled-back rows, same version, refused signature, damaged download,
+  odd file name in the list, unpaired, small packets, link lost + abort, From file…, no HTML). Other suites as V2.4.0
+  (benchmodtest 43/44 known Main drift, flashtest 34/35 known fixture). Chromium 412 / 780: no sideways scroll.
+
 ## Test Bench V2.4.0 — 2026-12-10 (Knob tab: SEN Companion phone link, knob firmware C2-0.2.0)
 - **New Knob tab** for the SEN Companion (Waveshare ESP32-S3 round knob). Owner go 2026-12-10 ("go plus 3"):
   the link is proven in Lab first (LAB-07); Main V2.20.0 builds the table from the real session later.

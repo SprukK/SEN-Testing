@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0a0c0f">
-<title>SEN Test Bench V2.4.0</title>
+<title>SEN Test Bench V2.5.0</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="probe-icon-192.png">
 <link rel="apple-touch-icon" href="probe-icon-192.png">
@@ -154,7 +154,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 </style>
 </head>
 <body>
-<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.4.0</span></h1>
+<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.5.0</span></h1>
 <div class="sub">Testing, debugging and troubleshooting for the SEN platform: BLE devices (former Probe) and SEN boards over USB / Bluetooth (former POC Console). Device profiles: Calypso Mini (wind), FX Pocket Pro (chrono, GATT), FX True Ballistic (radar, GATT), FX Pocket V2/D1 (chrono, broadcast), LabRadar LX (chrono), Element Titan / Helix and AEA BC1500 (rangefinders), Generic (anything else). Chrome on Android or desktop, HTTPS only.</div>
 <div class="strip" id="strip" aria-label="Devices"></div>
 
@@ -271,7 +271,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
   </div>
   <div class="row" style="margin-top:8px"><input id="cmdIn" placeholder="command, or hex: 3a 47 4b 0d" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="primary" id="cmdSend">Send</button></div>
   <div class="steps" id="cmdHist"></div>
-  <div class="note" id="cmdNote">Nothing is ever sent on its own: only the Send button (or Enter) writes, and only with "Allow writes" ticked. SEN boards over USB receive the text as one line; firmware S11 or newer takes <code>ota</code> (update over Wi-Fi, same as the Boards tab's Update firmware button), older firmware ignores it. BLE devices: the write goes to the characteristic chosen above, like the per-device Manual write.</div>
+  <div class="note" id="cmdNote">Nothing is ever sent on its own: only the Send button (or Enter) writes, and only with "Allow writes" ticked. SEN boards over USB receive the text as one line; firmware S11 and S12 take <code>ota</code> (update over Wi-Fi, same as the Boards tab's Update firmware button); S13 and newer update only over Bluetooth from the Boards tab (signed files), older firmware ignores it. BLE devices: the write goes to the characteristic chosen above, like the per-device Manual write.</div>
 </div>
 <div class="panel">
   <h2>Target log <span class="sp"></span><button class="sm" id="cmdClear">Clear view</button></h2>
@@ -2012,7 +2012,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 <script>
 (() => {   // ===== Boards (former SEN POC Console V1.3.0), own scope =====
 'use strict';
-const VERSION = 'V2.4.0';   // Test Bench version (Boards = former POC Console V1.3.0)
+const VERSION = 'V2.5.0';   // Test Bench version (Boards = former POC Console V1.3.0)
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
 const DBG_CMD = '5e4e0202-0000-4000-8000-5e4e5e4e0000';   // S11 firmware: write a text command, e.g. 'ota'
@@ -2198,7 +2198,7 @@ async function connectUsb(given) {
 async function connectBt() {
   let dev;
   try {
-    dev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'SEN-' }], optionalServices: [DBG_SVC, HUB_SVC] });
+    dev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'SEN-' }], optionalServices: [DBG_SVC, HUB_SVC, OTA_SVC] });
   } catch (e) { return; }
   const src = addSource('bt', 'BT ' + (dev.name || '?'));
   const feed = makeLineReader(src);
@@ -2212,6 +2212,8 @@ async function connectBt() {
     await chr.startNotifications();
     try { const cmd = await svc.getCharacteristic(DBG_CMD); src.send = text => cmd.writeValueWithResponse(new TextEncoder().encode(text)); }
     catch (e) { src.send = null; }                       // firmware before S11: no command characteristic
+    try { const os = await gatt.getPrimaryService(OTA_SVC); src.ota = { ctrl: await os.getCharacteristic(OTA_CTRL), data: await os.getCharacteristic(OTA_DATA) }; }
+    catch (e) { src.ota = null; }                        // firmware before S13: no Bluetooth update
     src.connected = true;
     sysLine(src, 'Bluetooth connected, log stream on');
   };
@@ -2254,16 +2256,27 @@ function renderBoard(b, t) {
     bs.append(badge((kind === 'lora' ? 'LoRa' : kind.toUpperCase()) + ' ' + fmtAge(age), age < STALE_MS ? 'on' : 'warn'));
   }
   if (b.fw) bs.append(badge(b.fw));
-  const cmdSrc = S.sources.find(s => s.connected && s.send && s.boardId === b.id);
-  if (cmdSrc) {                                            // S11: pointerdown, so the 300 ms redraw can't swallow it
+  const otaSrc = S.sources.find(s => s.connected && s.ota && s.boardId === b.id);
+  const cmdSrc = otaSrc ? null : S.sources.find(s => s.connected && s.send && s.boardId === b.id);
+  if (otaSrc && !(b.upd && (b.upd.state === 'send' || b.upd.state === 'fetch'))) {   // S13: signed update over Bluetooth
     const u = el('button', null, 'Update firmware');
-    u.title = 'Board restarts into update mode: its own Wi-Fi hotspot, upload page at 192.168.4.1';
+    u.title = 'Newest signed firmware from the SEN-Testing site, sent over this Bluetooth link';
+    u.addEventListener('pointerdown', () => startBleUpdate(b, otaSrc));
+    const f = el('button', null, 'From file…');
+    f.title = 'Send a -signed.bin file from this computer';
+    f.addEventListener('pointerdown', () => pickFirmwareFile(b, otaSrc));
+    bs.append(u, f);
+  } else if (cmdSrc) {                                     // S11/S12: pointerdown, so the 300 ms redraw can't swallow it
+    const u = el('button', null, 'Update firmware');
+    u.title = 'S11/S12 firmware: board restarts into update mode, its own Wi-Fi hotspot, upload page at 192.168.4.1';
     u.addEventListener('pointerdown', () => startOta(b, cmdSrc));
     bs.append(u);
   }
   top.append(bs);
   card.append(top);
   if (b.ota) card.append(otaBox(b.ota, t));
+  const slot = st && st.slot;                              // S13: "trial" / "kept" / "rolled_back" / "usb"
+  if (b.upd || slot === 'trial' || slot === 'rolled_back') card.append(updBox(b.upd, slot, t));
 
   // wind: own Calypso (direct) or as relayed by the Hub
   let w = null;
@@ -2359,6 +2372,138 @@ function otaBox(o, t) {
     const v = el('div', 'v'); v.append(a, el('span', 'dim', ' · join ' + o.ssid + ' first'));
     box.append(el('div', 'k', 'Upload'), v);
   }
+  return box;
+}
+
+// S13: signed firmware update over Bluetooth (firmware S13 or newer). The board checks the file's signature against
+// the owner's key before it switches over; this page only fetches the newest signed file and sends it.
+const OTA_SVC = '5e4e0300-0000-4000-8000-5e4e5e4e0000';
+const OTA_CTRL = '5e4e0301-0000-4000-8000-5e4e5e4e0000';   // write "begin <bytes>" / "abort"; notify ready, ack, ok, err
+const OTA_DATA = '5e4e0302-0000-4000-8000-5e4e5e4e0000';   // write without response: the signed file, in order
+const FW_MANIFEST = 'https://sprukk.github.io/SEN-Testing/firmware/manifest.json';
+const OTA_WINDOW = 8192;                                    // bytes in flight past the board's last "ack"
+const OTA_ERR = { 'bad size': 'file size not accepted', busy: 'another computer is updating this board',
+  'not app image': 'not a station app image', 'not signed': 'file is not signed (use a -signed.bin file)',
+  'bad trailer': 'signature block damaged', 'bad signature': 'signature does not match your key',
+  'link lost': 'Bluetooth link lost', 'too fast': 'sent too fast', timeout: 'board got no data for 15 s', cancelled: 'cancelled' };
+const fwParts = v => (String(v).match(/^S(\d+)-(\d+)\.(\d+)\.(\d+)$/) || []).slice(1).map(Number);
+const hexOf = buf => [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, '0')).join('');
+
+async function fetchFirmware() {
+  const r = await fetch(FW_MANIFEST, { cache: 'no-store' });
+  if (!r.ok) throw new Error('firmware list: HTTP ' + r.status);
+  const s = (await r.json() || {}).station;
+  if (!s || !fwParts(s.version).length || typeof s.file !== 'string' || !/^[\w.@-]+-signed\.bin$/.test(s.file) ||
+      !Number.isInteger(s.bytes) || !/^[0-9a-f]{64}$/.test(s.sha256)) throw new Error('firmware list not understood');
+  const f = await fetch(new URL(s.file, FW_MANIFEST).href, { cache: 'no-store' });
+  if (!f.ok) throw new Error('firmware file: HTTP ' + f.status);
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  if (bytes.length !== s.bytes || hexOf(await crypto.subtle.digest('SHA-256', bytes)) !== s.sha256)
+    throw new Error('download damaged (size / SHA-256 differ from the list)');
+  return { version: s.version, name: s.file, bytes };
+}
+
+// Sends one signed file; resolves when the board says "ok" (it restarts by itself 1.5 s later).
+async function bleOtaSend(ota, bytes, progress) {
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  let acked = 0, last = '';
+  const onNote = ev => {
+    const v = ev.target.value, s = dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    if (s.startsWith('ack ')) acked = Math.max(acked, Number(s.slice(4)) || 0); else last = s;
+  };
+  const check = () => { if (last.startsWith('err ')) throw new Error(OTA_ERR[last.slice(4)] || last.slice(4)); };
+  const until = async (cond, ms, why) => {
+    for (const t0 = Date.now(); ; await new Promise(r => setTimeout(r, 20))) {
+      check(); if (cond()) return; if (Date.now() - t0 > ms) throw new Error(why);
+    }
+  };
+  ota.ctrl.addEventListener('characteristicvaluechanged', onNote);
+  try {
+    await ota.ctrl.startNotifications();
+    try { await ota.ctrl.writeValueWithResponse(enc.encode('begin ' + bytes.length)); }   // first time: pairing
+    catch (e) {
+      throw new Error(/auth|encrypt|pair|secur/i.test(e.message)
+        ? 'not paired: type the 6-digit code from the board\'s screen when the computer asks (' + e.message + ')' : e.message);
+    }
+    await until(() => last === 'ready', 10000, 'board did not start the update');
+    let size = 240, sent = 0;
+    while (sent < bytes.length) {
+      check();
+      if (sent - acked > OTA_WINDOW) { await until(() => sent - acked <= OTA_WINDOW, 10000, 'board stopped answering'); continue; }
+      const part = bytes.subarray(sent, sent + size);
+      try { await ota.data.writeValueWithoutResponse(part); }
+      catch (e) { if (sent === 0 && size > 20) { size = size > 128 ? 128 : 20; continue; } throw e; }   // small MTU
+      sent += part.length;
+      progress(sent);
+    }
+    await until(() => last === 'ok', 20000, 'no answer after the last byte');
+  } catch (e) {
+    if (!last.startsWith('err ')) { try { await ota.ctrl.writeValueWithResponse(enc.encode('abort')); } catch (_) {} }
+    throw e;
+  } finally {
+    ota.ctrl.removeEventListener('characteristicvaluechanged', onNote);
+  }
+}
+
+async function startBleUpdate(b, src) {
+  if (b.upd && b.upd.state === 'send') return;
+  b.upd = { state: 'fetch', t: Date.now() };
+  let fw;
+  try { fw = await fetchFirmware(); }
+  catch (e) { b.upd = { state: 'failed', msg: e.message, t: Date.now() }; sysLine(src, 'Update: ' + e.message, 'err'); return; }
+  const same = b.fw === fw.version;
+  const cur = fwParts(b.fw), nxt = fwParts(fw.version), d = nxt.map((x, i) => x - cur[i]).find(x => x);
+  const older = !same && cur.length && d < 0;
+  if (!confirm((same ? b.id + ' already runs ' + fw.version + '. Send it again?' : 'Update ' + b.id + ' from ' + (b.fw || '?') +
+      ' to ' + fw.version + (older ? ' (OLDER than the board\'s)' : '') + '?') + UPD_NOTE)) { b.upd = null; return; }
+  sendUpdate(b, src, fw);
+}
+
+function pickFirmwareFile(b, src) {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = '.bin';
+  inp.addEventListener('change', async () => {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    if (!confirm('Send ' + f.name + ' to ' + b.id + '?' + UPD_NOTE)) return;
+    sendUpdate(b, src, { version: f.name, name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
+  });
+  inp.click();
+}
+const UPD_NOTE = '\n\nThe board keeps working while the file comes in (about 1–2 min), checks your signature, then restarts.' +
+  '\nFirst time from this computer: it asks for a 6-digit code shown on the board\'s screen.' +
+  '\nIf the new firmware fails in its first minute, the board goes back to the old one.';
+
+async function sendUpdate(b, src, fw) {
+  b.upd = { state: 'send', version: fw.version, sent: 0, total: fw.bytes.length, t0: Date.now(), t: Date.now() };
+  sysLine(src, 'Update: sending ' + fw.name + ' (' + fw.bytes.length + ' bytes) to ' + b.id);
+  try {
+    await bleOtaSend(src.ota, fw.bytes, n => { b.upd.sent = n; b.upd.t = Date.now(); });
+    b.upd = { state: 'done', version: fw.version, t: Date.now() };
+    sysLine(src, 'Update: ' + b.id + ' checked the signature and is restarting on ' + fw.version);
+    setTimeout(() => { if (!src.connected && src.reconnect) src.reconnect(); }, 8000);
+  } catch (e) {
+    b.upd = { state: 'failed', msg: e.message, t: Date.now() };
+    sysLine(src, 'Update FAILED on ' + b.id + ': ' + e.message + ' (old firmware kept)', 'err');
+  }
+}
+
+function updBox(u, slot, t) {
+  const box = el('div', 'kv');
+  if (u) {
+    let txt = u.state, cls = 'rel';
+    if (u.state === 'fetch') txt = 'getting the newest signed firmware…';
+    if (u.state === 'send') {
+      const s = (u.t - u.t0) / 1000, kbs = s > 0 ? u.sent / 1024 / s : 0;
+      txt = 'sending ' + u.version + ' · ' + Math.floor(u.sent * 100 / u.total) + ' % · ' + kbs.toFixed(1) + ' kB/s' +
+        (u.sent ? '' : ' · if the computer asks for a code, type the 6 digits on the board\'s screen');
+    }
+    if (u.state === 'done') txt = u.version + ' accepted, board restarting · ' + fmtAge(t - u.t) + ' ago';
+    if (u.state === 'failed') { txt = 'FAILED: ' + u.msg + ' (old firmware kept)'; cls = 'bad'; }
+    kv(box, 'Update', txt, cls);
+  }
+  if (slot === 'trial') kv(box, 'Firmware', 'on trial: kept after 60 s running, a crash or power-off before that goes back to the old one', 'rel');
+  if (slot === 'rolled_back') kv(box, 'Firmware', 'last update ROLLED BACK: the board runs the previous firmware', 'bad');
   return box;
 }
 

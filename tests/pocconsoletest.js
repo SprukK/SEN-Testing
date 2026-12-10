@@ -421,6 +421,101 @@ chk('no Web Serial / Bluetooth: buttons off, reason shown',b2.d.getElementById(P
  chk('no page errors (V1.4.0 part)',t.w.errs.length===0,t.w.errs.join(' | '));
 }
 
+// ---- POC Console V1.6.0 / Test Bench V2.4.0 (firmware S13): signed update over Bluetooth ----
+{
+ const OTA_SVC='5e4e0300-0000-4000-8000-5e4e5e4e0000',OTA_CTRL='5e4e0301-0000-4000-8000-5e4e5e4e0000',OTA_DATA='5e4e0302-0000-4000-8000-5e4e5e4e0000';
+ const t=mkDom(true);await sleep(50);
+ Object.defineProperty(t.w,'crypto',{value:require('crypto').webcrypto,configurable:true});
+ const tc=id=>t.d.getElementById(P+id),card=id=>[...t.d.querySelectorAll('#boards .card')].map(c=>c.textContent).find(c=>c.includes(id))||'';
+ const btns=(id,txt)=>[...t.d.querySelectorAll('#boards .card')].filter(c=>c.textContent.includes(id)).flatMap(c=>[...c.querySelectorAll('button')]).filter(b=>b.textContent===txt);
+ // signed test file: app image + "SENSIG01" trailer (the board model only checks the trailer is there)
+ const img=new Uint8Array(60000).map((_,i)=>(i*7+3)&255);img[0]=0xE9;
+ const tr=new Uint8Array(96);tr.set(enc.encode('SENSIG01'));const file=new Uint8Array(img.length+96);file.set(img);file.set(tr,img.length);
+ const sha=require('crypto').createHash('sha256').update(file).digest('hex');
+ // model of the S13 board's update service (bleota.cpp): ready / ack every 4096 / ok | err, needs a paired link
+ function mkS13(name){
+  const r=mkBt(name);
+  const m={paired:true,got:[],begun:0,maxFly:0,cmds:[],failWith:null,dataLimit:244,dropAt:-1,acked:0};
+  const note=s=>{const v=new DataView(enc.encode(s).buffer);setTimeout(()=>ctrl.ls.forEach(f=>f({target:{value:v}})),0);};
+  const ctrl={uuid:OTA_CTRL,ls:[],addEventListener(t,f){if(t==='characteristicvaluechanged')this.ls.push(f)},removeEventListener(t,f){this.ls=this.ls.filter(x=>x!==f)},
+   async startNotifications(){},async writeValueWithResponse(v){const c=new TextDecoder().decode(v);m.cmds.push(c);
+    if(!m.paired)throw new Error('GATT Error: Insufficient Authentication.');
+    if(c.startsWith('begin ')){m.total=+c.slice(6);m.got=[];m.acked=0;m.begun++;note('ready');}}};
+  const data={uuid:OTA_DATA,async writeValueWithoutResponse(v){
+    if(v.byteLength>m.dataLimit)throw new Error('Value too long');
+    if(m.dropAt>=0&&m.got.length>=m.dropAt)throw new Error('GATT Server is disconnected.');
+    for(const x of new Uint8Array(v.buffer,v.byteOffset,v.byteLength))m.got.push(x);
+    m.maxFly=Math.max(m.maxFly,m.got.length-m.acked);
+    if(m.got.length-m.acked>=4096||m.got.length===m.total){m.acked=m.got.length;note('ack '+m.acked);}
+    if(m.got.length===m.total)note(m.failWith||'ok');}};
+  const conn=r.gatt.connect.bind(r.gatt);
+  r.gatt.connect=async()=>{const g=await conn();return{getPrimaryService:async u=>{if(u===OTA_SVC)return{uuid:u,getCharacteristic:async c=>c===OTA_CTRL?ctrl:c===OTA_DATA?data:null};
+   const s=await g.getPrimaryService(u);return{uuid:s.uuid,getCharacteristic:async c=>c===DBG_CMD?{uuid:DBG_CMD,async writeValueWithResponse(){}}:s.getCharacteristic(c)};}};};
+  r.m=m;return r;
+ }
+ let manifest={station:{version:'S13-0.14.0',file:'SEN-Wind-POC-S13-0.14.0-signed.bin',bytes:file.length,sha256:sha}},binBody=file;const fetched=[];
+ t.w.fetch=async u=>{fetched.push(u);if(/manifest\.json$/.test(u))return{ok:true,status:200,json:async()=>JSON.parse(JSON.stringify(manifest))};
+  if(/-signed\.bin$/.test(u))return{ok:true,status:200,arrayBuffer:async()=>binBody.slice().buffer};return{ok:false,status:404};};
+ const a=mkS13('SEN-POC-3A01'),s11=mkBt('SEN-POC-200A');
+ const c11=s11.gatt.connect.bind(s11.gatt);
+ s11.gatt.connect=async()=>{const g=await c11();return{getPrimaryService:async u=>{const s=await g.getPrimaryService(u);return{uuid:s.uuid,getCharacteristic:async c=>c===DBG_CMD?{uuid:DBG_CMD,async writeValueWithResponse(){}}:s.getCharacteristic(c)};}};};
+ t.bts.push(a,s11);
+ click(tc('btnBt'));await sleep(30);click(tc('btnBt'));await sleep(30);
+ chk('chooser asks for the update service too',t.opts.every(o=>o.optionalServices.includes(OTA_SVC)));
+ a.send('{"ev":"status","fw":"S12-0.13.0","slot":"usb","id":"3A01","role":"Remote","station":1,"up":5,"heap":100000,"ble":1}\n');
+ s11.send('{"ev":"status","fw":"S11-0.12.1","id":"200A","role":"Remote","station":2,"up":5,"heap":100000,"ble":1}\n');
+ t.w.__poc.render();
+ chk('S13 board: Bluetooth Update + From file…; S11/S12 board keeps the Wi-Fi button',btns('3A01','Update firmware').length===1&&btns('3A01','From file…').length===1&&btns('200A','Update firmware').length===1&&btns('200A','From file…').length===0);
+ chk('S11/S12 button says it is the Wi-Fi path',/S11\/S12 firmware/.test(btns('200A','Update firmware')[0].title));
+ let asked='';t.w.confirm=q=>{asked=q;return false;};
+ btns('3A01','Update firmware')[0].dispatchEvent(new t.w.Event('pointerdown'));await sleep(80);
+ chk('fetches the list then the signed file from the SEN-Testing site',fetched[0]==='https://sprukk.github.io/SEN-Testing/firmware/manifest.json'&&fetched[1]==='https://sprukk.github.io/SEN-Testing/firmware/SEN-Wind-POC-S13-0.14.0-signed.bin',fetched.join(' '));
+ chk('confirm names both versions, the pairing code and the rollback',/Update 3A01 from S12-0\.13\.0 to S13-0\.14\.0\?/.test(asked)&&/6-digit code/.test(asked)&&/goes back to the old one/.test(asked),asked);
+ chk('cancel: nothing written to the board',a.m.cmds.length===0&&a.m.got.length===0&&!t.w.__poc.S.boards.get('3A01').upd);
+ t.w.confirm=()=>true;
+ btns('3A01','Update firmware')[0].dispatchEvent(new t.w.Event('pointerdown'));
+ let sawProgress=false;for(let i=0;i<300&&!(t.w.__poc.S.boards.get('3A01').upd||{}).state?.match(/done|failed/);i++){t.w.__poc.render();if(/sending S13-0\.14\.0 · \d+ %/.test(card('3A01')))sawProgress=true;await sleep(10);}
+ t.w.__poc.render();
+ chk('the board got exactly the signed file, in order',a.m.begun===1&&a.m.cmds[0]==='begin '+file.length&&a.m.got.length===file.length&&a.m.got.every((x,i)=>x===file[i]));
+ chk('never more than 8 kB past the last ack (+ one write)',a.m.maxFly<=8192+240,String(a.m.maxFly));
+ chk('progress row while sending',sawProgress);
+ chk('board said ok: accepted, restarting; buttons back',/S13-0\.14\.0 accepted, board restarting/.test(card('3A01'))&&btns('3A01','Update firmware').length===1,card('3A01').slice(0,400));
+ chk('log line for the update',t.w.__poc.S.logs.some(l=>/checked the signature and is restarting on S13-0\.14\.0/.test(l.text)));
+ a.send('{"ev":"status","fw":"S13-0.14.0","slot":"trial","id":"3A01","role":"Remote","station":1,"up":5,"heap":100000,"ble":1}\n');t.w.__poc.render();
+ chk('status slot "trial": first-minute row',/on trial: kept after 60 s/.test(card('3A01')));
+ a.send('{"ev":"status","fw":"S12-0.13.0","slot":"rolled_back","id":"3A01","role":"Remote","station":1,"up":5,"heap":100000,"ble":1}\n');t.w.__poc.render();
+ chk('status slot "rolled_back": shown as bad',/last update ROLLED BACK/.test(card('3A01')));
+ // same version: asks "send again"
+ a.send('{"ev":"status","fw":"S13-0.14.0","slot":"kept","id":"3A01","role":"Remote","station":1,"up":5,"heap":100000,"ble":1}\n');t.w.__poc.render();
+ t.w.confirm=q=>{asked=q;return false;};btns('3A01','Update firmware')[0].dispatchEvent(new t.w.Event('pointerdown'));await sleep(80);
+ chk('same version: asks to send again',/already runs S13-0\.14\.0\. Send it again\?/.test(asked),asked);
+ t.w.confirm=()=>true;
+ const run=async()=>{btns('3A01','Update firmware')[0].dispatchEvent(new t.w.Event('pointerdown'));for(let i=0;i<300&&!((t.w.__poc.S.boards.get('3A01').upd||{}).state||'').match(/done|failed/);i++)await sleep(10);t.w.__poc.render();return card('3A01');};
+ a.m.failWith='err bad signature';let c=await run();
+ chk('board refuses the signature: shown, old firmware kept, no abort sent after its err',/FAILED: signature does not match your key \(old firmware kept\)/.test(c)&&!a.m.cmds.includes('abort'),c.slice(0,300));
+ a.m.failWith=null;
+ let n0=a.m.cmds.length;binBody=file.slice();binBody[100]^=1;c=await run();
+ chk('damaged download: refused before anything is sent',/download damaged/.test(c)&&a.m.cmds.length===n0);
+ binBody=file;manifest.station.file='../evil-signed.bin';c=await run();
+ chk('odd file name in the list: refused',/firmware list not understood/.test(c)&&a.m.cmds.length===n0);
+ manifest.station.file='SEN-Wind-POC-S13-0.14.0-signed.bin';
+ a.m.paired=false;c=await run();
+ chk('pairing refused or cancelled: tells to type the code from the board',/not paired: type the 6-digit code/.test(c),c.slice(0,300));
+ a.m.paired=true;a.m.dataLimit=20;c=await run();
+ chk('small MTU: falls back to 20-byte writes and still completes',/accepted, board restarting/.test(c)&&a.m.got.length===file.length&&a.m.got.every((x,i)=>x===file[i]));
+ a.m.dataLimit=244;a.m.dropAt=20000;c=await run();
+ chk('link lost mid-way: failed, old firmware kept, abort tried',/FAILED: GATT Server is disconnected\. \(old firmware kept\)/.test(c)&&a.m.cmds[a.m.cmds.length-1]==='abort');
+ a.m.dropAt=-1;
+ // From file…
+ t.w.HTMLInputElement.prototype.click=function(){if(this.type==='file'){Object.defineProperty(this,'files',{value:[{name:'my-signed.bin',arrayBuffer:async()=>file.slice().buffer}]});this.dispatchEvent(new t.w.Event('change'));}};
+ n0=a.m.begun;btns('3A01','From file…')[0].dispatchEvent(new t.w.Event('pointerdown'));
+ for(let i=0;i<300&&a.m.begun===n0;i++)await sleep(10);for(let i=0;i<300&&!/done|failed/.test((t.w.__poc.S.boards.get('3A01').upd||{}).state);i++)await sleep(10);t.w.__poc.render();
+ chk('From file…: sends the chosen file',a.m.begun===n0+1&&/my-signed\.bin accepted/.test(card('3A01'))&&a.m.got.length===file.length);
+ a.send('{"ev":"status","fw":"S13-0.14.0","slot":"kept","id":"3A01","role":"<img src=x onerror=alert(1)>","station":1,"up":5,"heap":100000,"ble":1}\n');t.w.__poc.render();
+ chk('no HTML from the board in the update rows',!t.d.querySelector('#boards img'));
+ chk('no page errors (S13 part)',t.w.errs.length===0,t.w.errs.join(' | '));
+}
+
 console.log('\nPASS '+pass+' / FAIL '+fail);
 process.exit(fail?1:0);
 })().catch(e=>{console.error(e);process.exit(1);});

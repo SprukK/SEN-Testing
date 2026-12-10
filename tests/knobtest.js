@@ -77,7 +77,7 @@ chk('Knob tab in the tab bar (9 tabs)',tabs.includes('Knob')&&tabs.length===9,ta
 click($('tb-knob'));await sleep(50);
 chk('Knob tab shows, Devices hidden',!$('tab-knob').hidden&&$('tab-devices').hidden);
 const ver=(/<title>SEN Test Bench (V[\d.]+)<\/title>/.exec(src)||[])[1];
-chk('title, header and VERSION agree (V2.4.0)',ver==='V2.4.0'&&src.includes('V2.4.0</span></h1>')&&src.includes("const VERSION = 'V2.4.0';"),ver);
+chk('title, header and VERSION agree ('+ver+')',/^V2\.\d+\.\d+$/.test(ver)&&src.includes(ver+'</span></h1>')&&src.includes("const VERSION = '"+ver+"';")&&src.includes('<title>SEN Test Bench '+ver+'</title>'),ver);
 chk('send buttons off before connecting',$('cmpSendDemo').disabled&&$('cmpSendTest').disabled);
 
 // ---- chooser cancelled ----
