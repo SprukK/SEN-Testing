@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SEN POC Console V1.7.1</title>
+<title>SEN POC Console V1.7.2</title>
 <link rel="icon" href="data:,">
 <style>
   :root { --bg:#0f1214; --panel:#171b1e; --line:#262c31; --ink:#e6e9eb; --dim:#8a949c; --ok:#4cc38a; --warn:#e5b64a; --bad:#ef6b5e; --acc:#5aa9e6; --rel:#b48cf2; }
@@ -77,7 +77,7 @@
 </head>
 <body>
 <header>
-  <h1>SEN POC Console <small id="ver">V1.7.1</small></h1>
+  <h1>SEN POC Console <small id="ver">V1.7.2</small></h1>
   <button class="pri" id="btnUsb">Connect USB…</button>
   <button class="pri" id="btnBt">Connect Bluetooth…</button>
   <button id="btnSaveLog">Save log</button>
@@ -134,7 +134,7 @@
 </main>
 <script>
 'use strict';
-const VERSION = 'V1.7.1';
+const VERSION = 'V1.7.2';
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
 const DBG_CMD = '5e4e0202-0000-4000-8000-5e4e5e4e0000';   // S11 firmware: write a text command, e.g. 'ota'
@@ -523,7 +523,7 @@ function cmpTurnPush(b, m, a) {
 function cmpResult(tr) {              // plain-text lines for the finished turn
   const [i, j, k] = tr.axes;
   const swing = (tr.spans[i] + tr.spans[j]) / 2, ratio = swing / (2 * CMP_H_UT);
-  const verdict = ratio >= 0.7 && ratio <= 1.4 ? 'scaling OK: the big |B| is metal in the box (step 2 calibrates it out)'
+  const verdict = ratio >= 0.6 && ratio <= 1.8 ? 'scaling OK: steel in and around the box shifts and stretches it (step 2 calibrates it out)'
     : ratio > 2.5 ? 'readings look ' + ratio.toFixed(1) + '× too big: scaling problem in the firmware'
     : 'unclear: turn again, slowly, away from metal';
   const mid = [0, 1, 2].map(n => (tr.min[n] + tr.max[n]) / 2);
@@ -549,7 +549,7 @@ function cmpPanel(b, t) {             // the whole compass block for a board car
   if (c && !c.mag) box.append(el('div', 'cmp-line bad', 'Magnetometer missing: ' + c.magErr));
   const u = m ? cmpUp(m.a) : null;
   if (u) box.append(el('div', 'cmp-line' + (u.off > 3 ? ' warn' : ''), 'Up = ' + u.sign + AX[u.k] + ' · tilt ' + u.off.toFixed(1) + '°'));
-  else if (c && !c.acc) box.append(el('div', 'cmp-line bad', 'Accelerometer missing: ' + c.accErr + (c.accId != null ? ' (WHO_AM_I ' + c.accId + (c.accRst != null ? ', reset ' + c.accRst : '') + ')' : '')));
+  else if (c && !c.acc) box.append(el('div', 'cmp-line bad', 'Accelerometer missing: ' + c.accErr + (c.accId != null ? ' (WHO_AM_I ' + c.accId + (c.accRst != null ? ', reset ' + c.accRst : '') + ')' : '') + (c.accProbe ? ' · tried ' + c.accProbe : '')));
   else if (m) box.append(el('div', 'cmp-line dim', 'Accelerometer: no reading'));
   const tr = b.turn;
   const row = el('div', 'cmp-turn');

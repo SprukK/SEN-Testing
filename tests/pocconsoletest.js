@@ -574,6 +574,13 @@ chk('no Web Serial / Bluetooth: buttons off, reason shown',b2.d.getElementById(P
  btn('Turn again').dispatchEvent(new t.w.Event('pointerdown'));
  for(let d=0;d<=380;d+=10)a.send(sample(d,4.7,false)+'\n');t.w.__poc.render();
  chk('scaling problem named with its factor',/readings look 4\.7× too big: scaling problem/.test(cmpBox().textContent),cmpBox().textContent);
+ // owner's real turn 2026-12-10 (F009, S15-0.15.1): swings Y 70.4 / Z 57.4 µT, X barely moved → scaling OK (box steel)
+ btn('Turn again').dispatchEvent(new t.w.Event('pointerdown'));
+ for(let d=0;d<=380;d+=10){const r=d*Math.PI/180;a.send(JSON.stringify({ev:'mag',m:[83.7+3.3*Math.sin(2*r),-143.7+35.2*Math.cos(r),-97.3+28.7*Math.sin(r)],b:180,a:null,n:5,ovf:0,err:0})+'\n');}
+ t.w.__poc.render();
+ chk('owner\'s real swings (70 / 57 µT): scaling OK, box steel',/Swing Y 70\.4 µT, Z 57\.4 µT \(expect ≈ 44\) → scaling OK: steel/.test(cmpBox().textContent),cmpBox().textContent);
+ a.send('{"ev":"compass","mag":true,"magId":144,"magErr":"","acc":false,"accId":62,"accRst":-1,"accErr":"unexpected WHO_AM_I","accProbe":"m0@1000:3e/7c m3@1000:3e/7c"}\n');t.w.__poc.render();
+ chk('S15-0.15.2 probe results shown with the missing accelerometer',/WHO_AM_I 62, reset -1\) · tried m0@1000:3e\/7c m3@1000:3e\/7c/.test(cmpBox().textContent),cmpBox().textContent);
  // stop mid-way
  btn('Turn again').dispatchEvent(new t.w.Event('pointerdown'));t.w.__poc.render();btn('Stop').dispatchEvent(new t.w.Event('pointerdown'));t.w.__poc.render();
  chk('Stop clears the turn',!!btn('Start turn')&&!/of 360°/.test(cmpBox().textContent));
