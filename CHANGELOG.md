@@ -2,6 +2,11 @@
 
 `index.html` is always the current app; each version is kept alongside it for rollback.
 
+## Firmware S15-0.15.3 — 2026-12-10 (no app change; Test Bench stays V2.6.3)
+- `firmware/`: signed S15-0.15.3; `manifest.json` points at it. The accelerometer's "tried …" line adds `off:xx` (data
+  line read with the accelerometer deselected: same byte as the attempts = something else drives it) and `lg:rr/ii`
+  (LilyGO's own order, reset first then ID). 0.15.2 read the same byte from registers 0 and 1 in every SPI mode.
+
 ## Test Bench V2.6.3 + POC Console V1.7.3 — 2026-12-10 (board-card text can be copied)
 - **Bug (owner):** "can't copy the red text, it selects and immediately unselects". The board cards were rebuilt on every
   update (2× a second with compass lines), which wiped the selection. Now the cards hold still while text in them is

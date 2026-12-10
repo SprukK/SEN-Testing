@@ -1,8 +1,8 @@
 {
   "station": {
-    "version": "S15-0.15.2",
-    "file": "SEN-Wind-POC-S15-0.15.2-signed.bin",
-    "bytes": 854848,
-    "sha256": "c96aca5b22bd16ed27dff2bf474cda84a5fcb1db8f6f10bbd1a233475da54369"
+    "version": "S15-0.15.3",
+    "file": "SEN-Wind-POC-S15-0.15.3-signed.bin",
+    "bytes": 855008,
+    "sha256": "37fe8d41d7bca80f5eecde5e711a46830bf696a3a980104c8b955f5f8eeb0fc5"
   }
 }
