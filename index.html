@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0a0c0f">
-<title>SEN Test Bench V2.6.2</title>
+<title>SEN Test Bench V2.6.3</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="probe-icon-192.png">
 <link rel="apple-touch-icon" href="probe-icon-192.png">
@@ -169,7 +169,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 </style>
 </head>
 <body>
-<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.6.2</span></h1>
+<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.6.3</span></h1>
 <div class="sub">Testing, debugging and troubleshooting for the SEN platform: BLE devices (former Probe) and SEN boards over USB / Bluetooth (former POC Console). Device profiles: Calypso Mini (wind), FX Pocket Pro (chrono, GATT), FX True Ballistic (radar, GATT), FX Pocket V2/D1 (chrono, broadcast), LabRadar LX (chrono), Element Titan / Helix and AEA BC1500 (rangefinders), Generic (anything else). Chrome on Android or desktop, HTTPS only.</div>
 <div class="strip" id="strip" aria-label="Devices"></div>
 
@@ -2027,7 +2027,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 <script>
 (() => {   // ===== Boards (former SEN POC Console V1.3.0), own scope =====
 'use strict';
-const VERSION = 'V2.6.2';   // Test Bench version (Boards = former POC Console V1.3.0)
+const VERSION = 'V2.6.3';   // Test Bench version (Boards = former POC Console V1.3.0)
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
 const DBG_CMD = '5e4e0202-0000-4000-8000-5e4e5e4e0000';   // S11 firmware: write a text command, e.g. 'ota'
@@ -2666,6 +2666,8 @@ function updBox(u, slot, t) {
 function renderBoards(t) {
   const box = $('boards');
   if (!S.boards.size) return;
+  const picked = window.getSelection && window.getSelection();   // V2.6.3 / V1.7.3: hold the cards while text in them is selected, so it can be copied
+  if (picked && !picked.isCollapsed && picked.rangeCount && box.contains(picked.getRangeAt(0).commonAncestorContainer)) return;
   const list = [...S.boards.values()].sort((a, b) => (a.role === 'hub' ? -1 : 0) - (b.role === 'hub' ? -1 : 0) || (a.station || 99) - (b.station || 99) || a.id.localeCompare(b.id));
   box.replaceChildren(...list.map(b => renderBoard(b, t)));
   renderBoardFilter(list);

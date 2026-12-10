@@ -2,6 +2,12 @@
 
 `index.html` is always the current app; each version is kept alongside it for rollback.
 
+## Test Bench V2.6.3 + POC Console V1.7.3 — 2026-12-10 (board-card text can be copied)
+- **Bug (owner):** "can't copy the red text, it selects and immediately unselects". The board cards were rebuilt on every
+  update (2× a second with compass lines), which wiped the selection. Now the cards hold still while text in them is
+  selected, and update again as soon as the selection is cleared.
+- Tests: `pocconsoletest` 194/194 on index.html, 184/184 on POC_Console.html.
+
 ## Test Bench V2.6.2 + POC Console V1.7.2 — 2026-12-10 (compass verdict + accelerometer probe, firmware S15-0.15.2)
 - `firmware/`: signed S15-0.15.2; `manifest.json` points at it. The board tries SPI modes 0/3/1/2 at 1 MHz and
   200 kHz until the accelerometer reads its ID 0x05 (it answered 0x3E = its revision byte shifted one bit, a clock-edge

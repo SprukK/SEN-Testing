@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SEN POC Console V1.7.2</title>
+<title>SEN POC Console V1.7.3</title>
 <link rel="icon" href="data:,">
 <style>
   :root { --bg:#0f1214; --panel:#171b1e; --line:#262c31; --ink:#e6e9eb; --dim:#8a949c; --ok:#4cc38a; --warn:#e5b64a; --bad:#ef6b5e; --acc:#5aa9e6; --rel:#b48cf2; }
@@ -77,7 +77,7 @@
 </head>
 <body>
 <header>
-  <h1>SEN POC Console <small id="ver">V1.7.2</small></h1>
+  <h1>SEN POC Console <small id="ver">V1.7.3</small></h1>
   <button class="pri" id="btnUsb">Connect USB…</button>
   <button class="pri" id="btnBt">Connect Bluetooth…</button>
   <button id="btnSaveLog">Save log</button>
@@ -134,7 +134,7 @@
 </main>
 <script>
 'use strict';
-const VERSION = 'V1.7.2';
+const VERSION = 'V1.7.3';
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
 const DBG_CMD = '5e4e0202-0000-4000-8000-5e4e5e4e0000';   // S11 firmware: write a text command, e.g. 'ota'
@@ -751,6 +751,8 @@ function updBox(u, slot, t) {
 function renderBoards(t) {
   const box = $('boards');
   if (!S.boards.size) return;
+  const picked = window.getSelection && window.getSelection();   // V2.6.3 / V1.7.3: hold the cards while text in them is selected, so it can be copied
+  if (picked && !picked.isCollapsed && picked.rangeCount && box.contains(picked.getRangeAt(0).commonAncestorContainer)) return;
   const list = [...S.boards.values()].sort((a, b) => (a.role === 'hub' ? -1 : 0) - (b.role === 'hub' ? -1 : 0) || (a.station || 99) - (b.station || 99) || a.id.localeCompare(b.id));
   box.replaceChildren(...list.map(b => renderBoard(b, t)));
   const sel = $('fBoard'), have = new Set([...sel.options].map(o => o.value));

@@ -581,6 +581,12 @@ chk('no Web Serial / Bluetooth: buttons off, reason shown',b2.d.getElementById(P
  chk('owner\'s real swings (70 / 57 µT): scaling OK, box steel',/Swing Y 70\.4 µT, Z 57\.4 µT \(expect ≈ 44\) → scaling OK: steel/.test(cmpBox().textContent),cmpBox().textContent);
  a.send('{"ev":"compass","mag":true,"magId":144,"magErr":"","acc":false,"accId":62,"accRst":-1,"accErr":"unexpected WHO_AM_I","accProbe":"m0@1000:3e/7c m3@1000:3e/7c"}\n');t.w.__poc.render();
  chk('S15-0.15.2 probe results shown with the missing accelerometer',/WHO_AM_I 62, reset -1\) · tried m0@1000:3e\/7c m3@1000:3e\/7c/.test(cmpBox().textContent),cmpBox().textContent);
+ // V2.6.3 / V1.7.3: owner couldn't copy the red line (card rebuilt every update) → cards held while text in them is selected
+ {const line=[...cmpBox().querySelectorAll('.cmp-line')].find(e=>/tried/.test(e.textContent));const r=t.d.createRange();r.selectNodeContents(line);const sel=t.w.getSelection();sel.removeAllRanges();sel.addRange(r);
+  a.send('{"ev":"compass","mag":true,"magId":144,"magErr":"","acc":false,"accId":160,"accRst":-1,"accErr":"unexpected WHO_AM_I","accProbe":"m1@1000:7c/7c"}\n');t.w.__poc.render();
+  chk('selected text stays put (card not rebuilt) while selected',line.isConnected&&sel.toString().includes('m0@1000:3e/7c'),sel.toString());
+  sel.removeAllRanges();t.w.__poc.render();
+  chk('card updates again once the selection is cleared',/WHO_AM_I 160/.test(cmpBox().textContent),cmpBox().textContent);}
  // stop mid-way
  btn('Turn again').dispatchEvent(new t.w.Event('pointerdown'));t.w.__poc.render();btn('Stop').dispatchEvent(new t.w.Event('pointerdown'));t.w.__poc.render();
  chk('Stop clears the turn',!!btn('Start turn')&&!/of 360°/.test(cmpBox().textContent));
