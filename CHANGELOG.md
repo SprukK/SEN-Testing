@@ -2,6 +2,18 @@
 
 `index.html` is always the current app; each version is kept alongside it for rollback.
 
+## Test Bench V2.6.1 + POC Console V1.7.1 — 2026-12-10 (Bluetooth update: lost packets resent, firmware S15-0.15.1)
+- **Bug (owner's first real update, Mac → F009):** "timeout, board got no data for 15 s" at 851 760 of 854 400 bytes =
+  exactly 11 packets of 240 bytes lost. The Mac's Bluetooth drops write-without-response packets now and then without
+  an error; the page thought all was sent, the board waited for the rest. (The old firmware was kept, as designed.)
+- **Fix (needs S15-0.15.1 on the board, once over USB):** each packet carries its file position; the board ignores a
+  packet out of order and answers `need <position>`, the page resends from there. After 2 s without progress the page
+  rewinds to the board's last ack (covers a lost last packet). Packet size comes from the board's link MTU
+  (`ready 2 <mtu>`), so the Mac's 185-byte links are never overfilled.
+- Boards on S13-0.14.x / S15-0.15.0 (no positions) still work, with small 20-byte packets and no recovery.
+- Tests: `pocconsoletest` 190/190 on index.html, 180/180 on POC_Console.html (new: MTU 185, a link dropping every
+  37th packet, old-protocol board). Firmware host test 30/30 (drops, cut packets, MTU 185, lost last packet).
+
 ## Test Bench V2.6.0 + POC Console V1.7.0 — 2026-12-10 (compass block on the board cards, firmware S15-0.15.0)
 - `firmware/`: signed S15-0.15.0; `manifest.json` points at it. Version scheme from now on: stage number = middle
   number (S15 = 0.15.x); S14 skipped because 0.14.x was used by S13.

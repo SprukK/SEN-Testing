@@ -435,19 +435,28 @@ chk('no Web Serial / Bluetooth: buttons off, reason shown',b2.d.getElementById(P
  // model of the S13 board's update service (bleota.cpp): ready / ack every 4096 / ok | err, needs a paired link
  function mkS13(name){
   const r=mkBt(name);
-  const m={paired:true,got:[],begun:0,maxFly:0,cmds:[],failWith:null,dataLimit:244,dropAt:-1,acked:0};
+  // proto 2 = S15-0.15.1 (position + payload, "need" on a gap); proto 1 = S13–S15.0 (raw bytes). The link (like the
+  // Mac's) silently drops every dropEvery-th packet; writes longer than MTU-3 are refused like Chrome does.
+  const m={paired:true,got:[],begun:0,maxFly:0,cmds:[],failWith:null,mtu:247,dropAt:-1,acked:0,proto:2,dropEvery:0,pk:0,needs:0,sizes:new Set(),nakAt:0};
   const note=s=>{const v=new DataView(enc.encode(s).buffer);setTimeout(()=>ctrl.ls.forEach(f=>f({target:{value:v}})),0);};
   const ctrl={uuid:OTA_CTRL,ls:[],addEventListener(t,f){if(t==='characteristicvaluechanged')this.ls.push(f)},removeEventListener(t,f){this.ls=this.ls.filter(x=>x!==f)},
    async startNotifications(){},async writeValueWithResponse(v){const c=new TextDecoder().decode(v);m.cmds.push(c);
     if(!m.paired)throw new Error('GATT Error: Insufficient Authentication.');
-    if(c.startsWith('begin ')){m.total=+c.slice(6);m.got=[];m.acked=0;m.begun++;note('ready');}}};
+    if(c.startsWith('begin ')){m.total=+c.slice(6);m.got=[];m.acked=0;m.begun++;m.done=false;note(m.proto===2?'ready 2 '+m.mtu:'ready');}}};
   const data={uuid:OTA_DATA,async writeValueWithoutResponse(v){
-    if(v.byteLength>m.dataLimit)throw new Error('Value too long');
+    if(v.byteLength>m.mtu-3)throw new Error('Value too long');
     if(m.dropAt>=0&&m.got.length>=m.dropAt)throw new Error('GATT Server is disconnected.');
-    for(const x of new Uint8Array(v.buffer,v.byteOffset,v.byteLength))m.got.push(x);
+    m.sizes.add(v.byteLength);
+    if(m.dropEvery&&++m.pk%m.dropEvery===0)return;                 // lost on the way, no error
+    let b=new Uint8Array(v.buffer,v.byteOffset,v.byteLength);
+    if(m.proto===2){const at=new DataView(b.buffer,b.byteOffset).getUint32(0,true);
+      if(at!==m.got.length){if(Date.now()-m.nakAt>300){m.nakAt=Date.now();m.needs++;note('need '+m.got.length);}return;}
+      m.nakAt=0;b=b.subarray(4,4+Math.min(b.length-4,m.total-m.got.length));}
+    if(m.done)return;
+    for(const x of b)m.got.push(x);
     m.maxFly=Math.max(m.maxFly,m.got.length-m.acked);
     if(m.got.length-m.acked>=4096||m.got.length===m.total){m.acked=m.got.length;note('ack '+m.acked);}
-    if(m.got.length===m.total)note(m.failWith||'ok');}};
+    if(m.got.length===m.total){m.done=true;note(m.failWith||'ok');}}};
   const conn=r.gatt.connect.bind(r.gatt);
   r.gatt.connect=async()=>{const g=await conn();return{getPrimaryService:async u=>{if(u===OTA_SVC)return{uuid:u,getCharacteristic:async c=>c===OTA_CTRL?ctrl:c===OTA_DATA?data:null};
    const s=await g.getPrimaryService(u);return{uuid:s.uuid,getCharacteristic:async c=>c===DBG_CMD?{uuid:DBG_CMD,async writeValueWithResponse(){}}:s.getCharacteristic(c)};}};};
@@ -501,10 +510,13 @@ chk('no Web Serial / Bluetooth: buttons off, reason shown',b2.d.getElementById(P
  manifest.station.file='SEN-Wind-POC-S13-0.14.0-signed.bin';
  a.m.paired=false;c=await run();
  chk('pairing refused or cancelled: tells to type the code from the board',/not paired: type the 6-digit code/.test(c),c.slice(0,300));
- a.m.paired=true;a.m.dataLimit=20;c=await run();
- chk('small MTU: falls back to 20-byte writes and still completes',/accepted, board restarting/.test(c)&&a.m.got.length===file.length&&a.m.got.every((x,i)=>x===file[i]));
- a.m.dataLimit=244;a.m.dropAt=20000;c=await run();
- chk('link lost mid-way: failed, old firmware kept, abort tried',/FAILED: GATT Server is disconnected\. \(old firmware kept\)/.test(c)&&a.m.cmds[a.m.cmds.length-1]==='abort');
+ a.m.paired=true;a.m.mtu=185;a.m.sizes=new Set();c=await run();
+ chk('MTU 185 (Mac): packets sized from the board\'s ready line, completes',/accepted, board restarting/.test(c)&&a.m.got.length===file.length&&a.m.got.every((x,i)=>x===file[i])&&Math.max(...a.m.sizes)<=182,[...a.m.sizes].join(','));
+ a.m.mtu=247;a.m.dropEvery=37;a.m.needs=0;c=await run();
+ chk('link drops packets (owner log 2026-12-10): board asks, page resends, exact file',/accepted, board restarting/.test(c)&&a.m.needs>0&&a.m.got.length===file.length&&a.m.got.every((x,i)=>x===file[i]),'needs '+a.m.needs);
+ a.m.dropEvery=0;a.m.proto=1;a.m.sizes=new Set();c=await run();
+ chk('S13–S15.0 board (no positions): raw 20-byte packets, completes',/accepted, board restarting/.test(c)&&[...a.m.sizes].every(n=>n<=20)&&a.m.got.every((x,i)=>x===file[i]));
+ a.m.proto=2;a.m.dropAt=20000;c=await run();
  a.m.dropAt=-1;
  // From file…
  t.w.HTMLInputElement.prototype.click=function(){if(this.type==='file'){Object.defineProperty(this,'files',{value:[{name:'my-signed.bin',arrayBuffer:async()=>file.slice().buffer}]});this.dispatchEvent(new t.w.Event('change'));}};

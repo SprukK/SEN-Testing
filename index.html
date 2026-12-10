@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0a0c0f">
-<title>SEN Test Bench V2.6.0</title>
+<title>SEN Test Bench V2.6.1</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="probe-icon-192.png">
 <link rel="apple-touch-icon" href="probe-icon-192.png">
@@ -169,7 +169,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 </style>
 </head>
 <body>
-<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.6.0</span></h1>
+<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.6.1</span></h1>
 <div class="sub">Testing, debugging and troubleshooting for the SEN platform: BLE devices (former Probe) and SEN boards over USB / Bluetooth (former POC Console). Device profiles: Calypso Mini (wind), FX Pocket Pro (chrono, GATT), FX True Ballistic (radar, GATT), FX Pocket V2/D1 (chrono, broadcast), LabRadar LX (chrono), Element Titan / Helix and AEA BC1500 (rangefinders), Generic (anything else). Chrome on Android or desktop, HTTPS only.</div>
 <div class="strip" id="strip" aria-label="Devices"></div>
 
@@ -2027,7 +2027,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 <script>
 (() => {   // ===== Boards (former SEN POC Console V1.3.0), own scope =====
 'use strict';
-const VERSION = 'V2.6.0';   // Test Bench version (Boards = former POC Console V1.3.0)
+const VERSION = 'V2.6.1';   // Test Bench version (Boards = former POC Console V1.3.0)
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
 const DBG_CMD = '5e4e0202-0000-4000-8000-5e4e5e4e0000';   // S11 firmware: write a text command, e.g. 'ota'
@@ -2527,7 +2527,7 @@ const OTA_WINDOW = 8192;                                    // bytes in flight p
 const OTA_ERR = { 'bad size': 'file size not accepted', busy: 'another computer is updating this board',
   'not app image': 'not a station app image', 'not signed': 'file is not signed (use a -signed.bin file)',
   'bad trailer': 'signature block damaged', 'bad signature': 'signature does not match your key',
-  'link lost': 'Bluetooth link lost', 'too fast': 'sent too fast', timeout: 'board got no data for 15 s', cancelled: 'cancelled' };
+  'link lost': 'Bluetooth link lost', timeout: 'board got no data for 15 s', cancelled: 'cancelled' };
 const fwParts = v => (String(v).match(/^S(\d+)-(\d+)\.(\d+)\.(\d+)$/) || []).slice(1).map(Number);
 const hexOf = buf => [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, '0')).join('');
 
@@ -2548,16 +2548,18 @@ async function fetchFirmware() {
 // Sends one signed file; resolves when the board says "ok" (it restarts by itself 1.5 s later).
 async function bleOtaSend(ota, bytes, progress) {
   const enc = new TextEncoder(), dec = new TextDecoder();
-  let acked = 0, last = '';
+  let acked = 0, last = '', need = -1, proto = 1, mtu = 23, movedAt = Date.now();
   const onNote = ev => {
     const v = ev.target.value, s = dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
-    if (s.startsWith('ack ')) acked = Math.max(acked, Number(s.slice(4)) || 0); else last = s;
+    if (s.startsWith('ack ')) { const a = Number(s.slice(4)) || 0; if (a > acked) { acked = a; movedAt = Date.now(); } }
+    else if (s.startsWith('need ')) need = Number(s.slice(5));
+    else if (s.startsWith('ready 2 ')) { proto = 2; mtu = Number(s.slice(8)) || 23; last = 'ready'; }
+    else last = s;
   };
   const check = () => { if (last.startsWith('err ')) throw new Error(OTA_ERR[last.slice(4)] || last.slice(4)); };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
   const until = async (cond, ms, why) => {
-    for (const t0 = Date.now(); ; await new Promise(r => setTimeout(r, 20))) {
-      check(); if (cond()) return; if (Date.now() - t0 > ms) throw new Error(why);
-    }
+    for (const t0 = Date.now(); ; await sleep(20)) { check(); if (cond()) return; if (Date.now() - t0 > ms) throw new Error(why); }
   };
   ota.ctrl.addEventListener('characteristicvaluechanged', onNote);
   try {
@@ -2568,17 +2570,29 @@ async function bleOtaSend(ota, bytes, progress) {
         ? 'not paired: type the 6-digit code from the board\'s screen when the computer asks (' + e.message + ')' : e.message);
     }
     await until(() => last === 'ready', 10000, 'board did not start the update');
-    let size = 240, sent = 0;
-    while (sent < bytes.length) {
+    // S15-0.15.1 boards (protocol 2): each packet = u32 LE file position + up to MTU-7 bytes. The Mac's Bluetooth drops
+    // whole packets now and then (owner's log: 11 × 240 B lost), so the board asks "need <position>" and we resend.
+    // Older S13–S15.0 boards take raw bytes only: small packets, no recovery.
+    const size = proto === 2 ? Math.max(16, Math.min(240, mtu - 7)) : 20;
+    let sent = 0, writes = 0;
+    const t0 = Date.now();
+    for (;;) {
       check();
-      if (sent - acked > OTA_WINDOW) { await until(() => sent - acked <= OTA_WINDOW, 10000, 'board stopped answering'); continue; }
-      const part = bytes.subarray(sent, sent + size);
-      try { await ota.data.writeValueWithoutResponse(part); }
-      catch (e) { if (sent === 0 && size > 20) { size = size > 128 ? 128 : 20; continue; } throw e; }   // small MTU
-      sent += part.length;
-      progress(sent);
+      if (need >= 0) { sent = need; need = -1; }
+      if (last === 'ok') break;
+      if (Date.now() - t0 > 600000) throw new Error('update took over 10 minutes');
+      const stalled = Date.now() - movedAt > 2000;
+      if (proto === 2 && stalled) { sent = acked; movedAt = Date.now(); }   // the board resyncs us with "need"
+      else if (proto === 1 && stalled && Date.now() - movedAt > 20000) throw new Error('board stopped answering');
+      if (sent >= bytes.length || sent - acked > OTA_WINDOW) { await sleep(20); continue; }
+      const n = Math.min(size, bytes.length - sent);
+      let pkt = bytes.subarray(sent, sent + n);
+      if (proto === 2) { pkt = new Uint8Array(4 + n); new DataView(pkt.buffer).setUint32(0, sent, true); pkt.set(bytes.subarray(sent, sent + n), 4); }
+      await ota.data.writeValueWithoutResponse(pkt);
+      sent += n;
+      if (++writes % 8 === 0) progress(Math.max(acked, Math.min(sent, bytes.length)));
     }
-    await until(() => last === 'ok', 20000, 'no answer after the last byte');
+    progress(bytes.length);
   } catch (e) {
     if (!last.startsWith('err ')) { try { await ota.ctrl.writeValueWithResponse(enc.encode('abort')); } catch (_) {} }
     throw e;
