@@ -516,6 +516,61 @@ chk('no Web Serial / Bluetooth: buttons off, reason shown',b2.d.getElementById(P
  chk('no page errors (S13 part)',t.w.errs.length===0,t.w.errs.join(' | '));
 }
 
+// ---- POC Console V1.7.0 / Test Bench V2.6.0 (firmware S12+ compass lines): compass panel + guided turn ----
+{
+ const t=mkDom(true);await sleep(50);
+ const tc=id=>t.d.getElementById(P+id);
+ const cmpBox=()=>{const c=[...t.d.querySelectorAll('#boards .card')].find(c=>c.textContent.includes('3A02'));return c&&c.querySelector('.cmp');};
+ const btn=txt=>cmpBox()&&[...cmpBox().querySelectorAll('button')].find(b=>b.textContent===txt);
+ const a=mkBt('SEN-POC-3A02');t.bts.push(a);
+ click(tc('btnBt'));await sleep(30);
+ a.send('{"ev":"status","fw":"S15-0.15.0","slot":"kept","id":"3A02","role":"Remote","station":2,"up":5,"heap":100000,"ble":1}\n');t.w.__poc.render();
+ chk('no compass block for a board that sends no compass lines',!cmpBox());
+ a.send('{"ev":"compass","mag":true,"magId":144,"magErr":"","acc":false,"accId":0,"accRst":0,"accErr":"no answer on SPI <img src=x onerror=alert(1)>"}\n');t.w.__poc.render();
+ chk('accelerometer missing: red line with the reason and the raw answers',/Accelerometer missing: no answer on SPI .*\(WHO_AM_I 0, reset 0\)/.test(cmpBox().textContent)&&!!cmpBox().querySelector('.cmp-line.bad'));
+ chk('compass failure is an error line in the log',t.w.__poc.S.logs.some(l=>l.ev==='compass'&&l.lvl==='err'));
+ chk('board text never becomes HTML',!t.d.querySelector('#boards img'));
+ chk('Start turn disabled until a reading arrives',btn('Start turn')&&btn('Start turn').disabled);
+ // owner's real reading (2026-12-10, F009, S13-0.14.2)
+ a.send('{"ev":"mag","m":[84.28,-171.87,-123.03],"b":227.55,"a":null,"n":4,"ovf":0,"err":0}\n');t.w.__poc.render();
+ const tiles=()=>[...cmpBox().querySelectorAll('.cmp-t')].map(x=>x.textContent);
+ chk('big tiles: X, Y, Z and |B| with values',tiles().join('|')==='X µT84|Y µT-172|Z µT-123||B| µT228',tiles().join('|'));
+ chk('|B| far above Earth\'s field is red',cmpBox().querySelector('.cmp-t.bad .cmp-n').textContent==='228');
+ // a turn: horizontal X/Z circle of 22.2 µT round the box offset, up = −Y (station board stands on its edge)
+ const off=[84,-172,-123],H=22.2,V=-43.1;
+ const sample=(deg,k=1,acc=true)=>{const r=deg*Math.PI/180;const m=[off[0]+k*H*Math.cos(r),off[1]+k*V,off[2]+k*H*Math.sin(r)];
+   return JSON.stringify({ev:'mag',m:m.map(x=>+x.toFixed(2)),b:+Math.hypot(...m).toFixed(2),a:acc?[0.01,-0.999,0.02]:null,n:5,ovf:0,err:0});};
+ a.send(sample(0)+'\n');t.w.__poc.render();
+ chk('Up axis and tilt from the accelerometer',/Up = −Y · tilt 1\.3°/.test(cmpBox().textContent),cmpBox().textContent);
+ btn('Start turn').dispatchEvent(new t.w.Event('pointerdown'));t.w.__poc.render();
+ chk('Start turn: Stop button + progress row',!!btn('Stop')&&/0° of 360°/.test(cmpBox().textContent));
+ for(let d=0;d<=180;d+=15)a.send(sample(d)+'\n');t.w.__poc.render();
+ chk('half a turn: progress about half, not done',/(1[5-9]\d|2[0-2]\d)° of 360°/.test(cmpBox().textContent)&&!/Done/.test(cmpBox().textContent),cmpBox().textContent);
+ const fill=cmpBox().querySelector('.cmp-fill');
+ chk('progress bar width follows the angle',parseInt(fill.style.width)>=40&&parseInt(fill.style.width)<=62,fill.style.width);
+ for(let d=195;d<=375;d+=15)a.send(sample(d)+'\n');t.w.__poc.render();
+ const txt=cmpBox().textContent;
+ chk('full turn: Done',/Done/.test(txt)&&!!btn('Turn again'),txt);
+ chk('result: swings ≈ 44 µT on X and Z → scaling OK',/Swing X 44\.\d µT, Z 44\.\d µT \(expect ≈ 44\) → scaling OK/.test(txt),txt);
+ chk('result: offset from the box = the circle centre',/Offset from the box: X \+84\.0 · Y −215\.1 · Z −123\.0 µT/.test(txt),txt);
+ chk('result: up axis barely moved',/Up axis Y moved 0\.0 µT/.test(txt),txt);
+ chk('Copy result button',!!btn('Copy result'));
+ let copied='';Object.defineProperty(t.w.navigator,'clipboard',{value:{writeText:async x=>{copied=x;}},configurable:true});
+ btn('Copy result').dispatchEvent(new t.w.Event('pointerdown'));await sleep(10);
+ chk('Copy result: board, firmware, result lines, min / max',/^Compass turn 3A02 \(S15-0\.15\.0\)\nSwing X/.test(copied)&&/\nmin X 61\.8/.test(copied),copied);
+ // a reading 4.7× too big (scaling problem), no accelerometer: plane from the axis that moves least
+ btn('Turn again').dispatchEvent(new t.w.Event('pointerdown'));
+ for(let d=0;d<=380;d+=10)a.send(sample(d,4.7,false)+'\n');t.w.__poc.render();
+ chk('scaling problem named with its factor',/readings look 4\.7× too big: scaling problem/.test(cmpBox().textContent),cmpBox().textContent);
+ // stop mid-way
+ btn('Turn again').dispatchEvent(new t.w.Event('pointerdown'));t.w.__poc.render();btn('Stop').dispatchEvent(new t.w.Event('pointerdown'));t.w.__poc.render();
+ chk('Stop clears the turn',!!btn('Start turn')&&!/of 360°/.test(cmpBox().textContent));
+ a.send('{"ev":"mag","m":[1,2,3],"b":3.74,"a":[0,0,1],"n":5,"ovf":3,"err":0}\n');t.w.__poc.render();
+ chk('overflow: red line',/OVERFLOW/.test(cmpBox().textContent));
+ chk('mag lines count as noisy',(()=>{tc('fNoisy').checked=false;tc('fNoisy').dispatchEvent(new t.w.Event('input'));t.w.__poc.renderLog(true);return ![...t.d.querySelectorAll('#log .ln')].some(e=>e.textContent.includes('"ev":"mag"')||/^mag /.test(e.textContent));})());
+ chk('no page errors (compass part)',t.w.errs.length===0,t.w.errs.join(' | '));
+}
+
 console.log('\nPASS '+pass+' / FAIL '+fail);
 process.exit(fail?1:0);
 })().catch(e=>{console.error(e);process.exit(1);});

@@ -1,0 +1,1133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEN POC Console V1.7.0</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg:#0f1214; --panel:#171b1e; --line:#262c31; --ink:#e6e9eb; --dim:#8a949c; --ok:#4cc38a; --warn:#e5b64a; --bad:#ef6b5e; --acc:#5aa9e6; --rel:#b48cf2; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  header { position:sticky; top:0; z-index:2; background:var(--bg); border-bottom:1px solid var(--line); padding:10px 14px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  h1 { font-size:16px; margin:0 12px 0 0; font-weight:600; }
+  h1 small { color:var(--dim); font-weight:400; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:18px 0 8px; font-weight:600; }
+  button { background:#22292e; color:var(--ink); border:1px solid #33404a; border-radius:6px; padding:6px 11px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--acc); }
+  button.pri { background:#1d4f73; border-color:#2a6c9c; }
+  button:disabled { opacity:.45; cursor:default; }
+  main { padding:4px 14px 30px; max-width:1500px; }
+  .note { color:var(--dim); font-size:12px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { border:1px solid var(--line); border-radius:999px; padding:2px 4px 2px 10px; font-size:12px; display:flex; gap:6px; align-items:center; }
+  .chip.off { color:var(--dim); border-style:dashed; }
+  .chip button { padding:0 7px; font-size:12px; border-radius:999px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(310px,1fr)); gap:10px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .card.stale { opacity:.55; }
+  .card .top { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  .card .name { font-size:17px; font-weight:650; }
+  .card .wind { font-size:22px; font-weight:650; font-variant-numeric:tabular-nums; margin:4px 0 6px; }
+  .card .wind2 { font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; margin:-2px 0 6px; color:var(--dim, #9aa3ad); }
+  .badges { display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; }
+  .b { font-size:11px; padding:1px 6px; border-radius:4px; border:1px solid var(--line); color:var(--dim); white-space:nowrap; }
+  .b.on { color:var(--ok); border-color:#2d6b4e; }
+  .b.warn { color:var(--warn); border-color:#7a6127; }
+  .b.bad { color:var(--bad); border-color:#80382f; }
+  .kv { display:grid; grid-template-columns:76px minmax(0,1fr); gap:2px 8px; font-size:13px; }
+  .kv .k { color:var(--dim); }
+  .kv .v { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  .b.rel { color:var(--rel); border-color:#5a3f86; }
+  .rel { color:var(--rel); } .ln.rel { color:var(--rel); }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); } .dim { color:var(--dim); }
+  table { border-collapse:collapse; width:100%; font-size:13px; font-variant-numeric:tabular-nums; }
+  th, td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { color:var(--dim); font-weight:500; }
+  .tablewrap { overflow-x:auto; background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+  .logbar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:6px; font-size:13px; }
+  .logbar label { display:flex; gap:4px; align-items:center; color:var(--dim); }
+  select, input[type=search] { background:#11161a; color:var(--ink); border:1px solid #33404a; border-radius:6px; padding:4px 7px; font:inherit; }
+  #log { background:#0b0e10; border:1px solid var(--line); border-radius:10px; height:420px; overflow:auto; font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace; padding:6px 8px; }
+  .ln { white-space:pre-wrap; word-break:break-all; }
+  .ln .t { color:#5f6a72; } .ln .s { color:var(--acc); }
+  .ln.err { color:var(--bad); } .ln.wrn { color:var(--warn); } .ln.raw { color:#9aa4ab; }
+  .empty { color:var(--dim); padding:14px; text-align:center; }
+  .posgrid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; align-items:start; }
+  @media (max-width:820px) { .posgrid { grid-template-columns:minmax(0,1fr); } }
+  #posPlot { background:var(--panel); border:1px solid var(--line); border-radius:10px; width:100%; aspect-ratio:1/1; max-height:460px; }
+  #posMap { height:420px; border-radius:10px; border:1px solid var(--line); margin-top:10px; display:none; }
+  .posbar { display:flex; gap:8px; align-items:center; margin:6px 0 8px; flex-wrap:wrap; }
+  .cmp { border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin:4px 0 8px; }
+  .cmp-h { font-size:11px; text-transform:uppercase; letter-spacing:.1em; color:var(--dim); margin-bottom:4px; }
+  .cmp-tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+  .cmp-t { background:rgba(255,255,255,.04); border-radius:6px; padding:4px 6px; text-align:center; min-width:0; }
+  .cmp-l { font-size:11px; color:var(--dim); }
+  .cmp-n { font-size:22px; white-space:nowrap; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.15; }
+  .cmp-t.ok .cmp-n { color:var(--ok); } .cmp-t.warn .cmp-n { color:var(--warn); } .cmp-t.bad .cmp-n { color:var(--bad); }
+  .cmp-line { font-size:14px; font-weight:600; margin-top:6px; }
+  .cmp-turn { display:flex; align-items:center; gap:8px; margin-top:8px; flex-wrap:wrap; }
+  .cmp-btn { font-size:15px; font-weight:700; padding:6px 14px; }
+  .cmp-bar { flex:1 1 120px; height:12px; border-radius:6px; background:rgba(255,255,255,.08); overflow:hidden; }
+  .cmp-fill { height:100%; background:var(--acc); } .cmp-fill.done { background:var(--ok); }
+  .cmp-pct { font-size:15px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .cmp-hint { font-size:12px; flex:1 1 160px; }
+  .cmp-res { font-size:13px; margin-top:6px; overflow-wrap:anywhere; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SEN POC Console <small id="ver">V1.7.0</small></h1>
+  <button class="pri" id="btnUsb">Connect USB…</button>
+  <button class="pri" id="btnBt">Connect Bluetooth…</button>
+  <button id="btnSaveLog">Save log</button>
+  <button id="btnSaveCsv">Save wind CSV</button>
+  <button id="btnClear">Clear</button>
+  <div class="chips" id="sources"></div>
+  <div class="note" id="caps"></div>
+</header>
+<main>
+  <h2>Boards</h2>
+  <div class="grid" id="boards"><div class="empty">Connect the Hub over USB to see all stations. Connect Remotes over USB or Bluetooth for their own detail and logs.</div></div>
+
+  <h2>Relay</h2>
+  <div class="note" id="relayNote" style="margin-bottom:6px">Needs the Hub (USB or Bluetooth) and firmware S8 or later.</div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Station</th><th>Path now</th><th>Last 60 s: direct</th><th>relayed</th><th>total</th><th>Carried by</th><th>Relay delay</th><th>Since Hub boot</th></tr></thead>
+    <tbody id="relayTable"><tr><td colspan="8" class="dim">No relay data yet.</td></tr></tbody>
+  </table></div>
+
+  <h2>Positions (GPS)</h2>
+  <div class="posbar">
+    <button id="btnMap">Show map</button><button id="btnFit" style="display:none">Fit all</button>
+    <span class="note" id="posNote">Needs a GPS fix (outdoors). Remotes report their position through the Hub every 10 s.</span>
+  </div>
+  <div class="posgrid">
+    <div class="tablewrap"><table>
+      <thead><tr><th>Board</th><th>Position</th><th>From Hub</th><th>Accuracy</th><th>Age</th></tr></thead>
+      <tbody id="posTable"><tr><td colspan="5" class="dim">No positions yet.</td></tr></tbody>
+    </table><div class="note" id="posPairs" style="padding:6px 8px"></div></div>
+    <svg id="posPlot" viewBox="0 0 400 400" role="img" aria-label="Board positions, north up"></svg>
+  </div>
+  <div id="posMap"></div>
+
+  <h2>Slot timing at the Hub</h2>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Station</th><th>Packets</th><th>Slotted</th><th>Arrival (ms after Hub second)</th><th>Interval</th><th>Rate vs Hub clock</th><th>Jitter</th><th>Gap to next slot</th></tr></thead>
+    <tbody id="timing"><tr><td colspan="8" class="dim">Needs the Hub (USB or Bluetooth) and wind packets.</td></tr></tbody>
+  </table></div>
+  <div class="note" style="margin-top:6px">Slotted Remotes transmit on their own GPS second, so every station's interval should match. A station whose rate differs from the others is drifting off its slot; the last column shows the clear air left before it would hit the next one.</div>
+
+  <h2>Log</h2>
+  <div class="logbar">
+    <label>Board <select id="fBoard"><option value="">all</option></select></label>
+    <label><input type="checkbox" id="fErr"> errors &amp; warnings only</label>
+    <label><input type="checkbox" id="fStatus"> status lines</label>
+    <label><input type="checkbox" id="fNoisy" checked> wind / tx / Calypso frames</label>
+    <label><input type="checkbox" id="fRelay"> relay only</label>
+    <label><input type="checkbox" id="fRaw"> raw JSON</label>
+    <input type="search" id="fText" placeholder="search">
+    <label><input type="checkbox" id="fPause"> pause</label>
+    <span class="note" id="logCount"></span>
+  </div>
+  <div id="log"></div>
+</main>
+<script>
+'use strict';
+const VERSION = 'V1.7.0';
+const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
+const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
+const DBG_CMD = '5e4e0202-0000-4000-8000-5e4e5e4e0000';   // S11 firmware: write a text command, e.g. 'ota'
+const HUB_SVC = '5e4e0100-0000-4000-8000-5e4e5e4e0000';
+const STALE_MS = 5000, LOG_KEEP = 50000, LOG_SHOW = 2000, LINE_CAP = 8000, TIMING_KEEP = 900;
+const CALM = 0.2, SLOT_W = 150;
+const RESET = ['unknown', 'power-on', 'external pin', 'software', 'PANIC', 'interrupt watchdog', 'task watchdog',
+  'watchdog', 'deep sleep', 'BROWNOUT', 'SDIO', 'USB', 'JTAG', 'eFuse', 'power glitch', 'CPU lockup'];
+const NOISY = new Set(['wind', 'wu', 'tx', 'ygc_raw', 'mag']);
+const RELAY_WIN = 60000, PATH_MS = 3000;   // relay table window; 'path now' looks at the last 3 s
+const SETTLE_N = 30;   // firmware S6-0.7.1: a position counts once 30 fixes are averaged at HDOP <= 2
+
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const fmtAge = ms => ms < 1000 ? 'now' : ms < 60000 ? Math.round(ms / 1000) + ' s' : Math.round(ms / 60000) + ' min';
+const hhmmss = t => { const d = new Date(t); return d.toTimeString().slice(0, 8) + '.' + String(d.getMilliseconds()).padStart(3, '0'); };
+const now = () => Date.now();
+
+// ---------------- state ----------------
+const S = {
+  sources: [],          // {n, kind:'usb'|'bt', label, boardId, connected, close, reconnect}
+  boards: new Map(),    // id -> board
+  logs: [],             // {t, src, id, text, ev, obj, lvl}
+  wind: [],             // hub wind events (CSV)
+  timing: new Map(),    // station no -> {pts:[{seq,hubMs,slot}], id}
+  plan: null,           // last relay plan from the Hub {t, need, plan[]} (S9 beacon)
+  srcN: 0, logDirty: true, shown: 0
+};
+
+function board(id) {
+  if (!S.boards.has(id)) S.boards.set(id, { id, role: null, station: null, status: null, statusAt: 0, links: new Map(),
+    hub: null, hubAt: 0, boots: 0, lastBoot: null, lastErr: null, lastErrAt: 0, fw: null });
+  return S.boards.get(id);
+}
+
+// ---------------- line handling (shared by USB and Bluetooth) ----------------
+function lineLevel(ev, obj) {
+  if (!ev) return 'raw';
+  if (ev === 'cal_err' || (ev === 'compass' && !(obj.mag && obj.acc)) || (ev === 'boot' && [4, 5, 6, 7, 9, 14, 15].includes(obj.reset)) ||
+      (ev === 'radio' && obj.status !== 0) || (ev === 'log' && obj.lvl === 'error')) return 'err';
+  if ((ev === 'wind' && obj.via) || (ev === 'tx' && Array.isArray(obj.rel) && obj.rel.length) || ev === 'relay_plan' || ev === 'recovered' || ev === 'test_drop') return 'rel';
+  if (ev === 'rx_foreign' || (ev === 'log' && obj.lvl === 'warn') || (ev === 'tx' && obj.ok === false) || ev === 'power_off') return 'wrn';
+  return '';
+}
+
+function handleLine(src, text, t = now()) {
+  text = text.replace(/\r$/, '');
+  if (!text.trim()) return;
+  let obj = null, ev = null;
+  if (text[0] === '{') { try { obj = JSON.parse(text); ev = typeof obj.ev === 'string' ? obj.ev : null; } catch (e) { obj = null; } }
+  if (obj && typeof obj.role === 'string') obj.role = obj.role.toLowerCase();   // firmware sends "Hub" / "Remote"
+  if (obj && typeof obj.id === 'string' && /^[0-9A-F]{4}$/.test(obj.id) && (ev === 'status' || ev === 'boot')) src.boardId = obj.id;
+  const id = src.boardId || '?';
+  S.logs.push({ t, src: src.label, id, text, ev, obj, lvl: lineLevel(ev, obj || {}) });
+  if (S.logs.length > LOG_KEEP) { const cut = S.logs.length - LOG_KEEP; S.logs.splice(0, cut); S.shown = Math.max(0, S.shown - cut); }
+  S.logDirty = true;
+  if (!obj || !ev) return;
+
+  if (ev === 'status' && src.boardId) {
+    const b = board(src.boardId);
+    b.status = obj; b.statusAt = t; b.role = obj.role; b.station = obj.station; b.fw = obj.fw;
+    b.links.set(src.kind, t);
+    const gp = obj.gps || {};
+    if (validPos(gp.lat, gp.lon)) b.pos = { lat: gp.lat, lon: gp.lon, alt: gp.alt, hdop: gp.hdop, n: gp.n, sats: gp.sats, settling: gp.ok === false, at: t, via: 'gps' };
+    if (obj.role === 'hub' && obj.lora && Array.isArray(obj.lora.plan)) S.plan = { t, need: obj.lora.need, plan: obj.lora.plan, beacon: obj.lora.beacon };
+    if (obj.role === 'hub' && Array.isArray(obj.stations)) {
+      for (const s of obj.stations) {
+        if (!s || typeof s.id !== 'string') continue;
+        const r = board(s.id);
+        r.hub = s; r.hubAt = t - (Number(s.age) || 0); r.hubSeenAt = t;
+        if (!r.role) r.role = 'remote';
+        r.station = s.st;
+        r.links.set('lora', r.hubAt);
+        if (validPos(s.lat, s.lon) && !(r.pos && r.pos.via === 'gps' && t - r.pos.at < STALE_MS))
+          r.pos = { lat: s.lat, lon: s.lon, sats: s.sats, at: t - (Number(s.pa) || 0) * 1000, via: 'hub' };
+      }
+    }
+  } else if (ev === 'relay_plan') {
+    S.plan = { t, need: obj.need, plan: Array.isArray(obj.plan) ? obj.plan : [] };
+  } else if (ev === 'ota' && src.boardId) {                 // S11: firmware update over Wi-Fi
+    board(src.boardId).ota = { t, ...obj };
+  } else if (ev === 'boot' && src.boardId) {
+    const b = board(src.boardId);
+    b.ota = null;
+    b.boots++; b.lastBoot = { t, reset: obj.reset, charge: obj.charge }; b.role = obj.role; b.station = obj.station; b.fw = obj.fw;
+  } else if (ev === 'compass' && src.boardId) {             // S12: what the compass chips answered at boot
+    board(src.boardId).compass = obj;
+  } else if (ev === 'mag' && src.boardId) {                 // S12: raw magnetometer (µT) + accelerometer (g), 2 Hz
+    const b = board(src.boardId);
+    b.mag = { t, ...obj };
+    cmpTurnPush(b, obj.m, obj.a);                           // V1.7.0: guided full turn
+  } else if (ev === 'wu' && src.boardId) {
+    board(src.boardId).lastWu = { t, inst: Number(obj.inst), dir: Number(obj.dir) };
+  } else if (ev === 'wind') {
+    S.wind.push({ t, ...obj });
+    if (typeof obj.id === 'string' && /^[0-9A-F]{4}$/.test(obj.id) && validPos(obj.lat, obj.lon)) {
+      const r = board(obj.id);
+      if (!(r.pos && r.pos.via === 'gps' && t - r.pos.at < STALE_MS)) r.pos = { lat: obj.lat, lon: obj.lon, sats: obj.sats, at: t, via: 'hub' };
+    }
+    if (S.wind.length > LOG_KEEP) S.wind.splice(0, S.wind.length - LOG_KEEP);
+    if (Number.isFinite(obj.hubMs) && Number.isFinite(obj.seq) && !obj.via) {   // relayed copies arrive in the carrier's slot
+      const k = obj.st;
+      if (!S.timing.has(k)) S.timing.set(k, { pts: [], id: obj.id });
+      const tm = S.timing.get(k);
+      if (tm.id !== obj.id) { tm.pts = []; tm.id = obj.id; }
+      tm.pts.push({ seq: obj.seq, hubMs: obj.hubMs, slot: !!obj.slot });
+      if (tm.pts.length > TIMING_KEEP) tm.pts.shift();
+    }
+  }
+  if (lineLevel(ev, obj) === 'err' && src.boardId && ev !== 'compass') {   // compass: shown in its own block
+    const b = board(src.boardId);
+    b.lastErr = obj.msg || (ev === 'boot' ? 'reset: ' + (RESET[obj.reset] || obj.reset) : text); b.lastErrAt = t;
+  }
+}
+
+// Byte stream → lines. Notifications and USB reads both split lines anywhere.
+function makeLineReader(src) {
+  const dec = new TextDecoder();
+  let buf = '';
+  return bytes => {
+    buf += dec.decode(bytes, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) { handleLine(src, buf.slice(0, i)); buf = buf.slice(i + 1); }
+    if (buf.length > LINE_CAP) { handleLine(src, buf); buf = ''; }
+  };
+}
+
+function addSource(kind, label) {
+  const n = ++S.srcN;
+  const src = { n, kind, label: label || kind.toUpperCase() + n, boardId: null, connected: true, close: null, reconnect: null, send: null };
+  S.sources.push(src);
+  return src;
+}
+function sysLine(src, msg, lvl) {
+  S.logs.push({ t: now(), src: src ? src.label : 'console', id: src && src.boardId || '?', text: msg, ev: null, obj: null, lvl: lvl || 'raw' });
+  S.logDirty = true;
+}
+
+// ---------------- USB (Web Serial) ----------------
+async function connectUsb() {
+  let port;
+  try { port = await navigator.serial.requestPort(); } catch (e) { return; }   // chooser closed
+  const src = addSource('usb');
+  try { await port.open({ baudRate: 115200 }); } catch (e) {
+    src.connected = false; sysLine(src, 'Could not open the port: ' + e.message + ' (is another app using it, e.g. a flash or serial monitor?)', 'err'); return;
+  }
+  sysLine(src, 'USB port open');
+  src.send = async text => { const w = port.writable.getWriter(); try { await w.write(new TextEncoder().encode(text + '\n')); } finally { w.releaseLock(); } };
+  const feed = makeLineReader(src);
+  let reader = null, closing = false;
+  src.close = async () => { closing = true; try { await reader.cancel(); } catch (e) {} };
+  (async () => {
+    try {
+      let ended = false;
+      while (port.readable && !closing && !ended) {   // a recoverable error gives a new readable; done = gone
+        reader = port.readable.getReader();
+        try {
+          for (;;) { const { value, done } = await reader.read(); if (done) { ended = true; break; } if (value) feed(value); }
+        } finally { reader.releaseLock(); }
+      }
+    } catch (e) { sysLine(src, 'USB read stopped: ' + e.message, 'wrn'); }
+    try { await port.close(); } catch (e) {}
+    src.connected = false; sysLine(src, closing ? 'USB closed' : 'USB disconnected (cable or board reset)', closing ? 'raw' : 'wrn');
+  })();
+}
+
+// ---------------- Bluetooth (Web Bluetooth) ----------------
+async function connectBt() {
+  let dev;
+  try {
+    dev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'SEN-' }], optionalServices: [DBG_SVC, HUB_SVC, OTA_SVC] });
+  } catch (e) { return; }
+  const src = addSource('bt', 'BT ' + (dev.name || '?'));
+  const feed = makeLineReader(src);
+  const onValue = ev => { const v = ev.target.value; feed(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)); };
+  const start = async () => {
+    const gatt = await dev.gatt.connect();
+    const svc = await gatt.getPrimaryService(DBG_SVC);
+    const chr = await svc.getCharacteristic(DBG_LOG);
+    chr.addEventListener('characteristicvaluechanged', onValue);
+    await chr.startNotifications();
+    try { const cmd = await svc.getCharacteristic(DBG_CMD); src.send = text => cmd.writeValueWithResponse(new TextEncoder().encode(text)); }
+    catch (e) { src.send = null; }                       // firmware before S11: no command characteristic
+    try { const os = await gatt.getPrimaryService(OTA_SVC); src.ota = { ctrl: await os.getCharacteristic(OTA_CTRL), data: await os.getCharacteristic(OTA_DATA) }; }
+    catch (e) { src.ota = null; }                        // firmware before S13: no Bluetooth update
+    src.connected = true;
+    sysLine(src, 'Bluetooth connected, log stream on');
+  };
+  dev.addEventListener('gattserverdisconnected', () => { src.connected = false; sysLine(src, 'Bluetooth disconnected', 'wrn'); });
+  src.close = async () => { try { dev.gatt.disconnect(); } catch (e) {} };
+  src.reconnect = async () => { try { await start(); } catch (e) { sysLine(src, 'Reconnect failed: ' + e.message, 'err'); } };
+  try { await start(); } catch (e) {
+    src.connected = false;
+    sysLine(src, 'Bluetooth connect failed: ' + e.message + (/service/i.test(e.message) ? ' (board has no debug service: flash S5-0.6.0 or newer)' : ''), 'err');
+  }
+}
+
+// ---------------- rendering ----------------
+function badge(text, cls) { return el('span', 'b' + (cls ? ' ' + cls : ''), text); }
+function kv(box, k, v, cls) { box.append(el('div', 'k', k), el('div', 'v' + (cls ? ' ' + cls : ''), v)); }
+
+function windText(live, spd, dir) {
+  if (!live) return null;
+  return spd < CALM ? spd.toFixed(2) + ' m/s · calm' : spd.toFixed(2) + ' m/s from ' + Math.round(dir) + '°';
+}
+
+// Firmware S10: YGC-CSM air data. null = channel not fitted on the sensor. Pressure is STATION pressure.
+function airText(a) {
+  if (!a) return null;
+  const f = (v, u, d = 1) => v == null ? '—' : Number(v).toFixed(d) + u;
+  return f(a.t, ' °C') + ' · ' + f(a.rh, ' %RH') + ' · ' + f(a.p, ' hPa station');
+}
+
+function renderBoard(b, t) {
+  const st = b.status && t - b.statusAt < STALE_MS ? b.status : null;
+  const hub = b.hub && b.hubSeenAt && t - b.hubSeenAt < STALE_MS ? b.hub : null;
+  const lastAny = Math.max(b.statusAt, b.hubAt || 0);
+  const card = el('div', 'card' + (t - lastAny > STALE_MS ? ' stale' : ''));
+  const top = el('div', 'top');
+  const name = b.role === 'hub' ? 'HUB' : b.station ? 'S' + b.station : 'Board';
+  top.append(el('span', 'name', name + ' · ' + b.id));
+  const bs = el('div', 'badges');
+  for (const [kind, at] of b.links) {
+    const age = t - at;
+    bs.append(badge((kind === 'lora' ? 'LoRa' : kind.toUpperCase()) + ' ' + fmtAge(age), age < STALE_MS ? 'on' : 'warn'));
+  }
+  if (b.fw) bs.append(badge(b.fw));
+  const otaSrc = S.sources.find(s => s.connected && s.ota && s.boardId === b.id);
+  const cmdSrc = otaSrc ? null : S.sources.find(s => s.connected && s.send && s.boardId === b.id);
+  if (otaSrc && !(b.upd && (b.upd.state === 'send' || b.upd.state === 'fetch'))) {   // S13: signed update over Bluetooth
+    const u = el('button', null, 'Update firmware');
+    u.title = 'Newest signed firmware from the SEN-Testing site, sent over this Bluetooth link';
+    u.addEventListener('pointerdown', () => startBleUpdate(b, otaSrc));
+    const f = el('button', null, 'From file…');
+    f.title = 'Send a -signed.bin file from this computer';
+    f.addEventListener('pointerdown', () => pickFirmwareFile(b, otaSrc));
+    bs.append(u, f);
+  } else if (cmdSrc) {                                     // S11/S12: pointerdown, so the 300 ms redraw can't swallow it
+    const u = el('button', null, 'Update firmware');
+    u.title = 'S11/S12 firmware: board restarts into update mode, its own Wi-Fi hotspot, upload page at 192.168.4.1';
+    u.addEventListener('pointerdown', () => startOta(b, cmdSrc));
+    bs.append(u);
+  }
+  top.append(bs);
+  card.append(top);
+  if (b.ota) card.append(otaBox(b.ota, t));
+  const slot = st && st.slot;                              // S13: "trial" / "kept" / "rolled_back" / "usb"
+  if (b.upd || slot === 'trial' || slot === 'rolled_back') card.append(updBox(b.upd, slot, t));
+
+  // wind: own Calypso (direct) or as relayed by the Hub
+  let w = null;
+  if (st && st.cal && st.cal.state === 'streaming' && b.lastWu && t - b.lastWu.t < 3000) w = windText(true, b.lastWu.inst, b.lastWu.dir);
+  const yg = st && st.ygc;                                       // S10: this board's own YGC
+  if (!w && yg && yg.role === 'main') w = windText(yg.live, yg.spd, yg.dir);
+  if (!w && hub) w = windText(hub.live && hub.age < 3000, hub.spd, hub.dir);
+  const ygcMain = (yg && yg.role === 'main') || (!st && hub && hub.src === 'ygc');
+  card.append(el('div', 'wind', w ? (ygcMain ? 'YGC · ' : '') + w : (st && ((st.cal && st.cal.unit) || yg) ? 'no wind' : b.role === 'hub' ? '' : 'no wind')));
+  const y2 = yg && yg.role === 'second' ? { live: yg.live, spd: yg.spd, dir: yg.dir } : !st && hub && hub.y2 ? hub.y2 : null;
+  if (y2) card.append(el('div', 'wind2', 'YGC · ' + (windText(y2.live && !(y2.age > 3000), y2.spd, y2.dir) || 'no reading')));
+
+  const box = el('div', 'kv');
+  if (st) {
+    const p = st.pwr || {};
+    const bat = !p.pmu ? ['PMU not found', 'bad'] : !p.bat ? [p.usb ? 'USB, no cell' : 'no cell', 'dim']
+      : [(p.mv / 1000).toFixed(2) + ' V · ' + p.pct + ' %' + (p.chg ? ' · charging' : '') + (p.usb ? ' · USB' : '') + (p.low ? ' · LOW' : ''), p.low ? 'bad' : p.mv < 3600 ? 'warn' : ''];
+    kv(box, 'Battery', bat[0] + (p.cfg === false ? ' · charge settings NOT applied' : ''), p.cfg === false ? 'bad' : bat[1]);
+  } else if (hub) {
+    kv(box, 'Battery', hub.bv ? (hub.bv / 1000).toFixed(2) + ' V' + (hub.chg ? ' · charging' : '') + (hub.usb ? ' · USB' : '') : hub.usb ? 'USB' : hub.v >= 3 ? 'no cell' : 'n/a (S4 firmware)', hub.bv && hub.bv < 3500 && !hub.usb ? 'bad' : '');
+  }
+  if (st) {
+    const g = st.gps || {};
+    kv(box, 'GPS', (g.fix ? 'fix' : 'no fix') + ' · ' + g.sats + ' sats · PPS ' + (g.pps ? 'ok' : '—'), g.fix && g.pps ? 'ok' : 'warn');
+    const c = st.cal || {};
+    if (c.unit) {
+      kv(box, 'Calypso', c.unit.replace(/^WDOT-/, '') + ' · ' + c.state + (c.batt >= 0 ? ' · ' + c.batt + ' %' : '') + (c.rssi ? ' · ' + c.rssi + ' dBm' : ''),
+        c.state === 'streaming' ? 'ok' : c.state === 'LOCKED' ? 'bad' : 'warn');
+      kv(box, '', 'frames ' + c.frames + ' · :NA ' + c.na + (c.fw ? ' · fw ' + c.fw : '') + (c.age >= 0 ? ' · last ' + fmtAge(c.age) : ''), 'dim');
+    } else kv(box, 'Calypso', yg ? 'none (the YGC is the main wind)' : 'none set', 'dim');
+    if (yg) {
+      kv(box, 'YGC', (yg.live ? 'live' : yg.has ? 'stale' : 'no reply') + ' · ' + (yg.role === 'main' ? 'main wind' : 'second wind') +
+        (yg.mode === 2 ? ' · TX/RX swapped' : '') + (yg.age >= 0 ? ' · last ' + fmtAge(yg.age) : ''), yg.live ? 'ok' : 'warn');
+      kv(box, '', 'ok ' + yg.ok + ' · timeouts ' + yg.to + ' · CRC ' + yg.crc + ' · other ' + yg.err + (yg.last && yg.last !== 'ok' ? ' · last error ' + yg.last : ''), yg.crc || yg.err ? 'warn' : 'dim');
+      if (yg.has) kv(box, 'Air', airText(yg));
+    }
+    const l = st.lora || {};
+    if (l.err) kv(box, 'LoRa', 'radio error ' + l.err, 'bad');
+    else if (st.role === 'remote') {
+      kv(box, 'LoRa TX', l.tx + ' sent · ' + l.fail + ' failed · duty ' + Number(l.duty).toFixed(1) + ' % · ' + (l.slot ? 'slotted' : 'free-run'), l.fail ? 'warn' : l.slot ? 'ok' : '');
+      if (l.relay !== undefined) {
+        const carry = [1, 2, 3, 4].filter(i => (l.allow || 0) & (1 << i)).map(i => 'S' + i).join(' ');
+        const mode = !l.relay ? 'OFF' : !l.beacon ? 'carries everything it hears (no Hub beacon)'
+          : carry ? 'carries ' + carry + ' (Hub plan)' : 'standby (Hub needs nothing)';
+        kv(box, 'Relay', mode + (l.relay ? ' · carried ' + l.relSent + ' · overheard ' + l.heard : ''), l.relay ? 'rel' : 'dim');
+      }
+    } else {
+      kv(box, 'LoRa RX', (st.stations || []).length + ' station(s) · foreign ' + l.foreign);
+      if (l.beacon !== undefined) kv(box, 'Beacon', l.beacon ? 'on · ' + planText(l.need, l.plan) : 'off (no GPS pulse): every Remote carries everything', l.beacon ? 'rel' : 'warn');
+    }
+  } else if (hub) {
+    kv(box, 'GPS', (hub.gps ? 'fix' : 'no fix') + (hub.v >= 3 ? ' · ' + hub.sats + ' sats' : '') + ' · ' + (hub.slot ? 'slotted' : 'free-run'), hub.slot ? 'ok' : 'warn');
+    if (hub.src === 'ygc') kv(box, 'YGC', 'main wind · ' + (hub.live ? 'live' : 'no reading'), hub.live ? 'ok' : 'warn');
+    else kv(box, 'Calypso', hub.cal + (hub.cbatt >= 0 ? ' · ' + hub.cbatt + ' %' : ''), hub.cal === 'streaming' ? 'ok' : 'warn');
+    if (hub.y2) kv(box, 'YGC', 'second wind · ' + (hub.y2.live ? 'live' : 'no reading') + ' · ' + fmtAge(hub.y2.age || 0), hub.y2.live ? 'ok' : 'warn');
+    if (hub.air) kv(box, 'Air', airText(hub.air) + ' · ' + fmtAge((hub.air.age || 0) * 1000), hub.air.age > 30 ? 'warn' : '');
+  }
+  if (hub) {
+    const rs = relayStats(t).get(hub.st);
+    if (rs && rs.relayed) kv(box, 'Path', rs.pathNow + ' · ' + Math.round(rs.relayed * 100 / rs.expected) + ' % relayed (60 s)', 'rel');
+    else if (hub.relayed !== undefined) kv(box, 'Path', 'direct', 'ok');
+    const tot = hub.rx + hub.lost;
+    kv(box, 'At Hub', Math.round(hub.rssi) + ' dBm · SNR ' + Number(hub.snr).toFixed(1) + ' · loss ' + (tot ? (hub.lost * 100 / tot).toFixed(1) : '0') + ' % · ' + fmtAge(hub.age) + (hub.dup ? ' · DUPLICATE station no.' : ''), hub.dup || hub.age > 3000 ? 'bad' : '');
+  }
+  const hubB = [...S.boards.values()].find(x => x.role === 'hub' && x.pos);
+  if (b.pos && hubB && b !== hubB) { const r = distBear(hubB.pos, b.pos); kv(box, 'Position', fmtM(r.d) + ' @ ' + fmtBrg(r.brg) + ' from Hub'); }
+  else if (b.pos) kv(box, 'Position', b.pos.lat.toFixed(6) + ', ' + b.pos.lon.toFixed(6));
+  if (st) kv(box, 'Board', 'up ' + fmtAge(st.up * 1000) + ' · heap ' + Math.round(st.heap / 1024) + ' kB · BLE clients ' + st.ble, 'dim');
+  if (b.lastBoot) kv(box, 'Last boot', hhmmss(b.lastBoot.t) + ' · ' + (RESET[b.lastBoot.reset] || b.lastBoot.reset) + (b.boots > 1 ? ' · ' + b.boots + ' boots seen' : ''), [4, 5, 6, 7, 9, 14, 15].includes(b.lastBoot.reset) ? 'bad' : 'dim');
+  if (b.lastErr) kv(box, 'Last error', hhmmss(b.lastErrAt) + ' · ' + b.lastErr, 'bad');
+  if (!st && !hub) kv(box, 'State', 'no data for ' + fmtAge(t - lastAny), 'warn');
+  const cmp = cmpPanel(b, t);                             // V1.7.0: compass block
+  if (cmp) card.append(cmp);
+  card.append(box);
+  return card;
+}
+
+// S15 compass panel (firmware S12+ "mag" / "compass" lines): big live numbers, a guided full turn, a plain result.
+// Turn: the two axes that swing are the horizontal ones (the accelerometer's up axis when it runs, else the axis
+// that moves least); the angle swept round the middle of their range is the progress. Done at ≥ 350° with
+// both swings within 30 % of each other (a real full circle). Expected swing = 2 × the local horizontal field.
+const AX = ['X', 'Y', 'Z'];
+const CMP_H_UT = 22.2;                // horizontal field, Ljubljana (WMM2025, 2026.9)
+function fmtVec(v, d) { return AX.map((a, i) => a + ' ' + v[i].toFixed(d)).join(' · '); }
+function fmtSigned(v) { return (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1); }
+function cmpUp(a) {                   // {k, sign, off°} from an accelerometer vector, or null
+  if (!Array.isArray(a)) return null;
+  const g = Math.hypot(...a);
+  if (!(g > 0.5)) return null;
+  const abs = a.map(Math.abs), k = abs.indexOf(Math.max(...abs));
+  return { k, sign: a[k] > 0 ? '+' : '−', off: Math.acos(Math.min(1, abs[k] / g)) * 180 / Math.PI };
+}
+// Centre of the circle through the points in axes i, j (algebraic least-squares fit: x² + y² + Dx + Ey + F = 0),
+// so a part turn is measured round the true centre, not the middle of the arc's box. null when not solvable.
+function cmpCentre(pts, i, j) {
+  if (pts.length < 5) return null;
+  let sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, sz = 0, sxz = 0, syz = 0;
+  const n = pts.length, mx = pts.reduce((a, p) => a + p[i], 0) / n, my = pts.reduce((a, p) => a + p[j], 0) / n;
+  for (const p of pts) {
+    const x = p[i] - mx, y = p[j] - my, z = x * x + y * y;
+    sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y; sz += z; sxz += x * z; syz += y * z;
+  }
+  const M = [[sxx, sxy, sx], [sxy, syy, sy], [sx, sy, n]], r = [-sxz, -syz, -sz];
+  const det = m => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+  const d = det(M);
+  if (!(Math.abs(d) > 1e-6 * Math.pow(sxx + syy + 1, 2) * n)) return null;
+  const col = (k) => det(M.map((row, a) => row.map((v, b) => (b === k ? r[a] : v))));
+  const D = col(0) / d, E = col(1) / d;
+  return [mx - D / 2, my - E / 2];
+}
+function cmpTurnStart(b) { b.turn = { on: true, done: false, pts: [], up: null, covered: 0, spans: [0, 0, 0] }; }
+function cmpTurnPush(b, m, a) {
+  const tr = b.turn;
+  if (!tr || !tr.on || !Array.isArray(m)) return;
+  tr.pts.push(m.slice(0, 3));
+  if (tr.pts.length > 600) tr.pts.shift();             // 5 min at 2 Hz is plenty for one turn
+  const u = cmpUp(a);
+  if (u) tr.up = u.k;
+  const min = [0, 1, 2].map(i => Math.min(...tr.pts.map(p => p[i]))), max = [0, 1, 2].map(i => Math.max(...tr.pts.map(p => p[i])));
+  tr.spans = max.map((x, i) => x - min[i]);
+  tr.min = min; tr.max = max;
+  let k = tr.up;
+  if (k == null) { const s = tr.spans; k = s.indexOf(Math.min(...s)); }
+  const [i, j] = [0, 1, 2].filter(n => n !== k);
+  tr.axes = [i, j, k];
+  if (Math.max(tr.spans[i], tr.spans[j]) < 4) { tr.covered = 0; return; }   // not moving yet
+  const c = cmpCentre(tr.pts, i, j) || [(min[i] + max[i]) / 2, (min[j] + max[j]) / 2];
+  let prev = null, cum = 0, lo = 0, hi = 0;
+  for (const p of tr.pts) {
+    const ang = Math.atan2(p[j] - c[1], p[i] - c[0]);
+    if (prev != null) { let d = ang - prev; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; cum += d; lo = Math.min(lo, cum); hi = Math.max(hi, cum); }
+    prev = ang;
+  }
+  tr.covered = Math.min(360, (hi - lo) * 180 / Math.PI);
+  const si = tr.spans[i], sj = tr.spans[j];
+  if (tr.covered >= 350 && Math.min(si, sj) / Math.max(si, sj) >= 0.7) { tr.on = false; tr.done = true; }
+}
+function cmpResult(tr) {              // plain-text lines for the finished turn
+  const [i, j, k] = tr.axes;
+  const swing = (tr.spans[i] + tr.spans[j]) / 2, ratio = swing / (2 * CMP_H_UT);
+  const verdict = ratio >= 0.7 && ratio <= 1.4 ? 'scaling OK: the big |B| is metal in the box (step 2 calibrates it out)'
+    : ratio > 2.5 ? 'readings look ' + ratio.toFixed(1) + '× too big: scaling problem in the firmware'
+    : 'unclear: turn again, slowly, away from metal';
+  const mid = [0, 1, 2].map(n => (tr.min[n] + tr.max[n]) / 2);
+  return [
+    'Swing ' + AX[i] + ' ' + tr.spans[i].toFixed(1) + ' µT, ' + AX[j] + ' ' + tr.spans[j].toFixed(1) + ' µT (expect ≈ ' + (2 * CMP_H_UT).toFixed(0) + ') → ' + verdict,
+    'Offset from the box: ' + AX.map((a, n) => a + ' ' + fmtSigned(mid[n])).join(' · ') + ' µT',
+    'Up axis ' + AX[k] + ' moved ' + tr.spans[k].toFixed(1) + ' µT during the turn' + (tr.spans[k] > 8 ? ' (box tilted while turning)' : ''),
+  ];
+}
+function cmpPanel(b, t) {             // the whole compass block for a board card, or null when the board sends none
+  const c = b.compass, m = b.mag && t - b.mag.t < STALE_MS ? b.mag : null;
+  if (!c && !m) return null;
+  const box = el('div', 'cmp');
+  box.append(el('div', 'cmp-h', 'Compass'));
+  const tiles = el('div', 'cmp-tiles');
+  const tile = (label, val, cls) => { const d = el('div', 'cmp-t' + (cls ? ' ' + cls : '')); d.append(el('div', 'cmp-l', label), el('div', 'cmp-n', val)); return d; };
+  const has = m && Array.isArray(m.m);
+  for (let n = 0; n < 3; n++) tiles.append(tile(AX[n] + ' µT', has ? m.m[n].toFixed(0) : '—'));   // whole µT: fits 412 px
+  const bv = has ? Number(m.b) : NaN;
+  tiles.append(tile('|B| µT', has ? bv.toFixed(0) : '—', !has ? '' : m.ovf || bv > 120 ? 'bad' : bv > 65 || bv < 25 ? 'warn' : 'ok'));
+  box.append(tiles);
+  if (m && m.ovf) box.append(el('div', 'cmp-line bad', 'Magnetometer OVERFLOW: a magnet or steel right next to the board'));
+  if (c && !c.mag) box.append(el('div', 'cmp-line bad', 'Magnetometer missing: ' + c.magErr));
+  const u = m ? cmpUp(m.a) : null;
+  if (u) box.append(el('div', 'cmp-line' + (u.off > 3 ? ' warn' : ''), 'Up = ' + u.sign + AX[u.k] + ' · tilt ' + u.off.toFixed(1) + '°'));
+  else if (c && !c.acc) box.append(el('div', 'cmp-line bad', 'Accelerometer missing: ' + c.accErr + (c.accId != null ? ' (WHO_AM_I ' + c.accId + (c.accRst != null ? ', reset ' + c.accRst : '') + ')' : '')));
+  else if (m) box.append(el('div', 'cmp-line dim', 'Accelerometer: no reading'));
+  const tr = b.turn;
+  const row = el('div', 'cmp-turn');
+  const btn = el('button', 'cmp-btn', tr && tr.on ? 'Stop' : tr && tr.done ? 'Turn again' : 'Start turn');
+  btn.disabled = !has && !(tr && tr.on);
+  btn.addEventListener('pointerdown', () => { if (b.turn && b.turn.on) b.turn = null; else cmpTurnStart(b); });
+  row.append(btn);
+  if (tr) {
+    const pct = Math.round(tr.covered / 3.6);
+    const bar = el('div', 'cmp-bar'), fill = el('div', 'cmp-fill' + (tr.done ? ' done' : ''));
+    fill.style.width = pct + '%';
+    bar.append(fill);
+    row.append(bar, el('div', 'cmp-pct' + (tr.done ? ' ok' : ''), tr.done ? 'Done' : Math.round(tr.covered) + '° of 360°'));
+  } else row.append(el('div', 'cmp-hint dim', 'Press, then turn the station slowly once round (about 30 s)'));
+  box.append(row);
+  if (tr && tr.on && !tr.covered) box.append(el('div', 'cmp-line dim', 'Turn slowly, keep it level…'));
+  if (tr && tr.done) {
+    const lines = cmpResult(tr);
+    for (const l of lines) box.append(el('div', 'cmp-res', l));
+    const cp = el('button', null, 'Copy result');
+    cp.addEventListener('pointerdown', () => {
+      const text = 'Compass turn ' + b.id + ' (' + (b.fw || '?') + ')\n' + lines.join('\n') + '\nmin ' + fmtVec(tr.min, 1) + '\nmax ' + fmtVec(tr.max, 1) + '\n';
+      if (navigator.clipboard) navigator.clipboard.writeText(text);
+    });
+    box.append(cp);
+  }
+  return box;
+}
+
+// S11: firmware update over Wi-Fi
+async function startOta(b, src) {
+  if (!confirm('Update firmware on ' + b.id + '?\n\nThe board stops LoRa and Bluetooth and opens its own Wi-Fi hotspot.\n' +
+               'Join it, open http://192.168.4.1 and upload the -update@0x10000.bin file.\nNo upload within 5 min: it restarts normally.')) return;
+  try { await src.send('ota'); sysLine(src, 'Sent "ota" to ' + b.id); } catch (e) { sysLine(src, 'Could not send "ota": ' + e.message, 'err'); }
+}
+function otaBox(o, t) {
+  const box = el('div', 'kv');
+  const st = { starting: 'restarting into update mode', ready: 'hotspot on', upload: 'receiving file', done: 'done, restarting',
+    failed: 'FAILED: ' + (o.msg || '') + ' (old firmware kept)', timeout: 'no upload, restarted', cancel: 'cancelled, restarted',
+    wifi_failed: 'Wi-Fi failed, restarted' }[o.state] || o.state;
+  kv(box, 'Update', st + ' · ' + fmtAge(t - o.t) + ' ago', o.state === 'failed' || o.state === 'wifi_failed' ? 'bad' : 'rel');
+  if (o.ssid && o.pw) kv(box, 'Wi-Fi', o.ssid + ' · password ' + o.pw);
+  if (o.ssid && ['starting', 'ready', 'upload', 'failed'].includes(o.state)) {   // link to the board's upload page
+    const a = el('a', null, 'Open update page · 192.168.4.1');
+    a.href = 'http://192.168.4.1/';    // fixed: the board's own hotspot address, never text from the board
+    a.target = '_blank'; a.rel = 'noopener'; a.style.color = 'inherit'; a.style.fontWeight = '650';
+    const v = el('div', 'v'); v.append(a, el('span', 'dim', ' · join ' + o.ssid + ' first'));
+    box.append(el('div', 'k', 'Upload'), v);
+  }
+  return box;
+}
+
+// S13: signed firmware update over Bluetooth (firmware S13 or newer). The board checks the file's signature against
+// the owner's key before it switches over; this page only fetches the newest signed file and sends it.
+const OTA_SVC = '5e4e0300-0000-4000-8000-5e4e5e4e0000';
+const OTA_CTRL = '5e4e0301-0000-4000-8000-5e4e5e4e0000';   // write "begin <bytes>" / "abort"; notify ready, ack, ok, err
+const OTA_DATA = '5e4e0302-0000-4000-8000-5e4e5e4e0000';   // write without response: the signed file, in order
+const FW_MANIFEST = 'https://sprukk.github.io/SEN-Testing/firmware/manifest.json';
+const OTA_WINDOW = 8192;                                    // bytes in flight past the board's last "ack"
+const OTA_ERR = { 'bad size': 'file size not accepted', busy: 'another computer is updating this board',
+  'not app image': 'not a station app image', 'not signed': 'file is not signed (use a -signed.bin file)',
+  'bad trailer': 'signature block damaged', 'bad signature': 'signature does not match your key',
+  'link lost': 'Bluetooth link lost', 'too fast': 'sent too fast', timeout: 'board got no data for 15 s', cancelled: 'cancelled' };
+const fwParts = v => (String(v).match(/^S(\d+)-(\d+)\.(\d+)\.(\d+)$/) || []).slice(1).map(Number);
+const hexOf = buf => [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, '0')).join('');
+
+async function fetchFirmware() {
+  const r = await fetch(FW_MANIFEST, { cache: 'no-store' });
+  if (!r.ok) throw new Error('firmware list: HTTP ' + r.status);
+  const s = (await r.json() || {}).station;
+  if (!s || !fwParts(s.version).length || typeof s.file !== 'string' || !/^[\w.@-]+-signed\.bin$/.test(s.file) ||
+      !Number.isInteger(s.bytes) || !/^[0-9a-f]{64}$/.test(s.sha256)) throw new Error('firmware list not understood');
+  const f = await fetch(new URL(s.file, FW_MANIFEST).href, { cache: 'no-store' });
+  if (!f.ok) throw new Error('firmware file: HTTP ' + f.status);
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  if (bytes.length !== s.bytes || hexOf(await crypto.subtle.digest('SHA-256', bytes)) !== s.sha256)
+    throw new Error('download damaged (size / SHA-256 differ from the list)');
+  return { version: s.version, name: s.file, bytes };
+}
+
+// Sends one signed file; resolves when the board says "ok" (it restarts by itself 1.5 s later).
+async function bleOtaSend(ota, bytes, progress) {
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  let acked = 0, last = '';
+  const onNote = ev => {
+    const v = ev.target.value, s = dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    if (s.startsWith('ack ')) acked = Math.max(acked, Number(s.slice(4)) || 0); else last = s;
+  };
+  const check = () => { if (last.startsWith('err ')) throw new Error(OTA_ERR[last.slice(4)] || last.slice(4)); };
+  const until = async (cond, ms, why) => {
+    for (const t0 = Date.now(); ; await new Promise(r => setTimeout(r, 20))) {
+      check(); if (cond()) return; if (Date.now() - t0 > ms) throw new Error(why);
+    }
+  };
+  ota.ctrl.addEventListener('characteristicvaluechanged', onNote);
+  try {
+    await ota.ctrl.startNotifications();
+    try { await ota.ctrl.writeValueWithResponse(enc.encode('begin ' + bytes.length)); }   // first time: pairing
+    catch (e) {
+      throw new Error(/auth|encrypt|pair|secur/i.test(e.message)
+        ? 'not paired: type the 6-digit code from the board\'s screen when the computer asks (' + e.message + ')' : e.message);
+    }
+    await until(() => last === 'ready', 10000, 'board did not start the update');
+    let size = 240, sent = 0;
+    while (sent < bytes.length) {
+      check();
+      if (sent - acked > OTA_WINDOW) { await until(() => sent - acked <= OTA_WINDOW, 10000, 'board stopped answering'); continue; }
+      const part = bytes.subarray(sent, sent + size);
+      try { await ota.data.writeValueWithoutResponse(part); }
+      catch (e) { if (sent === 0 && size > 20) { size = size > 128 ? 128 : 20; continue; } throw e; }   // small MTU
+      sent += part.length;
+      progress(sent);
+    }
+    await until(() => last === 'ok', 20000, 'no answer after the last byte');
+  } catch (e) {
+    if (!last.startsWith('err ')) { try { await ota.ctrl.writeValueWithResponse(enc.encode('abort')); } catch (_) {} }
+    throw e;
+  } finally {
+    ota.ctrl.removeEventListener('characteristicvaluechanged', onNote);
+  }
+}
+
+async function startBleUpdate(b, src) {
+  if (b.upd && b.upd.state === 'send') return;
+  b.upd = { state: 'fetch', t: Date.now() };
+  let fw;
+  try { fw = await fetchFirmware(); }
+  catch (e) { b.upd = { state: 'failed', msg: e.message, t: Date.now() }; sysLine(src, 'Update: ' + e.message, 'err'); return; }
+  const same = b.fw === fw.version;
+  const cur = fwParts(b.fw), nxt = fwParts(fw.version), d = nxt.map((x, i) => x - cur[i]).find(x => x);
+  const older = !same && cur.length && d < 0;
+  if (!confirm((same ? b.id + ' already runs ' + fw.version + '. Send it again?' : 'Update ' + b.id + ' from ' + (b.fw || '?') +
+      ' to ' + fw.version + (older ? ' (OLDER than the board\'s)' : '') + '?') + UPD_NOTE)) { b.upd = null; return; }
+  sendUpdate(b, src, fw);
+}
+
+function pickFirmwareFile(b, src) {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = '.bin';
+  inp.addEventListener('change', async () => {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    if (!confirm('Send ' + f.name + ' to ' + b.id + '?' + UPD_NOTE)) return;
+    sendUpdate(b, src, { version: f.name, name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
+  });
+  inp.click();
+}
+const UPD_NOTE = '\n\nThe board keeps working while the file comes in (about 1–2 min), checks your signature, then restarts.' +
+  '\nFirst time from this computer: it asks for a 6-digit code shown on the board\'s screen.' +
+  '\nIf the new firmware fails in its first minute, the board goes back to the old one.';
+
+async function sendUpdate(b, src, fw) {
+  b.upd = { state: 'send', version: fw.version, sent: 0, total: fw.bytes.length, t0: Date.now(), t: Date.now() };
+  sysLine(src, 'Update: sending ' + fw.name + ' (' + fw.bytes.length + ' bytes) to ' + b.id);
+  try {
+    await bleOtaSend(src.ota, fw.bytes, n => { b.upd.sent = n; b.upd.t = Date.now(); });
+    b.upd = { state: 'done', version: fw.version, t: Date.now() };
+    sysLine(src, 'Update: ' + b.id + ' checked the signature and is restarting on ' + fw.version);
+    setTimeout(() => { if (!src.connected && src.reconnect) src.reconnect(); }, 8000);
+  } catch (e) {
+    b.upd = { state: 'failed', msg: e.message, t: Date.now() };
+    sysLine(src, 'Update FAILED on ' + b.id + ': ' + e.message + ' (old firmware kept)', 'err');
+  }
+}
+
+function updBox(u, slot, t) {
+  const box = el('div', 'kv');
+  if (u) {
+    let txt = u.state, cls = 'rel';
+    if (u.state === 'fetch') txt = 'getting the newest signed firmware…';
+    if (u.state === 'send') {
+      const s = (u.t - u.t0) / 1000, kbs = s > 0 ? u.sent / 1024 / s : 0;
+      txt = 'sending ' + u.version + ' · ' + Math.floor(u.sent * 100 / u.total) + ' % · ' + kbs.toFixed(1) + ' kB/s' +
+        (u.sent ? '' : ' · if the computer asks for a code, type the 6 digits on the board\'s screen');
+    }
+    if (u.state === 'done') txt = u.version + ' accepted, board restarting · ' + fmtAge(t - u.t) + ' ago';
+    if (u.state === 'failed') { txt = 'FAILED: ' + u.msg + ' (old firmware kept)'; cls = 'bad'; }
+    kv(box, 'Update', txt, cls);
+  }
+  if (slot === 'trial') kv(box, 'Firmware', 'on trial: kept after 60 s running, a crash or power-off before that goes back to the old one', 'rel');
+  if (slot === 'rolled_back') kv(box, 'Firmware', 'last update ROLLED BACK: the board runs the previous firmware', 'bad');
+  return box;
+}
+
+function renderBoards(t) {
+  const box = $('boards');
+  if (!S.boards.size) return;
+  const list = [...S.boards.values()].sort((a, b) => (a.role === 'hub' ? -1 : 0) - (b.role === 'hub' ? -1 : 0) || (a.station || 99) - (b.station || 99) || a.id.localeCompare(b.id));
+  box.replaceChildren(...list.map(b => renderBoard(b, t)));
+  const sel = $('fBoard'), have = new Set([...sel.options].map(o => o.value));
+  for (const b of list) if (!have.has(b.id)) { const o = el('option', null, b.id); o.value = b.id; sel.append(o); }
+  sel.querySelectorAll('option').forEach(o => {
+    const b = S.boards.get(o.value);
+    if (b) o.textContent = (b.role === 'hub' ? 'HUB ' : b.station ? 'S' + b.station + ' ' : '') + b.id;
+  });
+}
+
+// Arrival phase and rate from consecutive slotted packets: interval / (seq gap) vs 1000 ms of GPS time.
+function timingStats(pts) {
+  let sumD = 0, sumN = 0, n = 0;
+  const phases = [];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const gap = (b.seq - a.seq + 65536) % 65536;
+    if (!a.slot || !b.slot || gap < 1 || gap > 30) continue;
+    const d = b.hubMs - a.hubMs;
+    if (d <= 0 || Math.abs(d - gap * 1000) > 200) continue;
+    sumD += d; sumN += gap; n++;
+  }
+  const slotted = pts.filter(p => p.slot);
+  const last = pts[pts.length - 1];
+  // The Hub's millisecond clock is not aligned to GPS seconds, so phases wrap at 1000: unwrap around the latest one.
+  const ref = slotted.length ? slotted[slotted.length - 1].hubMs % 1000 : 0;
+  for (const p of slotted.slice(-60)) phases.push(((p.hubMs % 1000 - ref + 1500) % 1000) - 500);
+  let jitter = null;
+  if (phases.length > 2) {
+    const m = phases.reduce((s, x) => s + x, 0) / phases.length;
+    jitter = Math.sqrt(phases.reduce((s, x) => s + (x - m) ** 2, 0) / phases.length);
+  }
+  return { n: pts.length, slotted: slotted.length, phase: last ? last.hubMs % 1000 : null,
+    interval: n ? sumD / sumN : null, ppm: n ? (sumD / sumN - 1000) * 1000 : null, pairs: n, jitter };
+}
+
+function renderTiming() {
+  if (!S.timing.size) return;
+  const rows = [...S.timing.entries()].sort((a, b) => a[0] - b[0]);
+  const stats = rows.map(([k, tm]) => [k, tm, timingStats(tm.pts)]);
+  const out = stats.map(([k, tm, s], i) => {
+    const tr = el('tr');
+    const next = stats[i + 1];
+    let gap = '—', gapCls = '';
+    if (next && s.phase != null && next[2].phase != null) {
+      const g = ((next[2].phase - s.phase) % 1000 + 1000) % 1000;   // next slot starts after this one
+      gap = g + ' ms (nominal ' + SLOT_W * (next[0] - k) + ')';
+      gapCls = g < 70 ? 'bad' : Math.abs(g - SLOT_W * (next[0] - k)) > 30 ? 'warn' : 'ok';
+    }
+    const td = (text, cls) => el('td', cls || '', text);
+    tr.append(td('S' + k + ' · ' + tm.id), td(String(s.n)), td(s.slotted + ' / ' + s.n, s.slotted === s.n ? 'ok' : 'warn'),
+      td(s.phase == null ? '—' : String(s.phase)),
+      td(s.interval == null ? '—' : s.interval.toFixed(2) + ' ms'),
+      td(s.ppm == null ? '—' : (s.ppm >= 0 ? '+' : '') + s.ppm.toFixed(0) + ' ppm (' + s.pairs + ' pairs)', s.ppm != null && Math.abs(s.ppm) > 40 ? 'warn' : ''),
+      td(s.jitter == null ? '—' : '±' + s.jitter.toFixed(1) + ' ms'), td(gap, gapCls));
+    return tr;
+  });
+  $('timing').replaceChildren(...out);
+}
+
+function renderSources() {
+  const box = $('sources');
+  box.replaceChildren(...S.sources.map(src => {
+    const c = el('span', 'chip' + (src.connected ? '' : ' off'), src.label + (src.boardId ? ' → ' + src.boardId : '') + (src.connected ? '' : ' (off)'));
+    if (src.connected && src.close) { const b = el('button', null, '×'); b.title = 'Disconnect'; b.onclick = () => src.close(); c.append(b); }
+    else if (!src.connected && src.reconnect) { const b = el('button', null, '↻'); b.title = 'Reconnect'; b.onclick = () => src.reconnect(); c.append(b); }
+    return c;
+  }));
+}
+
+function planText(need, plan) {
+  const parts = [];
+  (plan || []).forEach((r, i) => { if (need & (1 << (i + 1))) parts.push('S' + (i + 1) + ' via ' + (r === 255 ? 'anyone' : 'S' + r)); });
+  return parts.length ? parts.join(', ') : 'nothing to relay (all stations heard directly)';
+}
+
+function logMatches(l) {
+  if ($('fRelay').checked && l.lvl !== 'rel') return false;
+  const f = { board: $('fBoard').value, err: $('fErr').checked, status: $('fStatus').checked, noisy: $('fNoisy').checked, text: $('fText').value.trim().toLowerCase() };
+  if (f.board && l.id !== f.board) return false;
+  if (f.err && l.lvl !== 'err' && l.lvl !== 'wrn') return false;
+  if (!f.status && l.ev === 'status') return false;
+  if (!f.noisy && NOISY.has(l.ev)) return false;
+  if (f.text && !l.text.toLowerCase().includes(f.text) && !summary(l).toLowerCase().includes(f.text)) return false;
+  return true;
+}
+
+function summary(l) {
+  const o = l.obj;
+  if (!o || $('fRaw').checked) return l.text;
+  switch (l.ev) {
+    case 'wind': return (o.via ? '↪ RELAYED via S' + o.via + ' (+' + o.age + ' ms) · ' : '') + 'S' + o.st + ' ' + o.id + ' seq ' + o.seq + ' · ' + (o.live ? (o.spd < CALM ? 'calm' : o.spd.toFixed(2) + ' m/s ' + Math.round(o.dir) + '°') : 'no wind (' + o.cal + ')') + ' · ' + (o.via ? 'S' + o.via + ' heard it at ' + Math.round(o.rssi) + ' dBm' : Math.round(o.rssi) + ' dBm SNR ' + o.snr) + ' · ' + (o.slot ? 'slot' : 'free') + (o.bv ? ' · ' + (o.bv / 1000).toFixed(2) + ' V' : '') + ' · lost ' + o.lost + (o.rxPps !== undefined ? ' · PPS+' + o.rxPps + ' ms' : '') + (validPos(o.lat, o.lon) ? ' · pos ' + o.lat.toFixed(6) + ', ' + o.lon.toFixed(6) : '') + (o.src === 'ygc' ? ' · YGC main' : '') + (o.y2 ? ' · YGC ' + (windText(o.y2.live, o.y2.spd, o.y2.dir) || 'no reading') : '') + (o.air ? ' · air ' + airText(o.air) : '');
+    case 'tx': return 'TX seq ' + o.seq + (o.ok ? ' ok' : ' FAILED') + ' · ' + o.airMs + ' ms · ' + (o.slot ? 'slot' : 'free') + (o.live ? '' : ' · no wind') + (o.len >= 26 && !o.air && !(Array.isArray(o.rel) && o.rel.length) ? ' · + position' : '') + (o.ppsOff !== undefined ? ' · PPS+' + o.ppsOff + ' ms (late ' + o.late + ')' : '') + (Array.isArray(o.rel) && o.rel.length ? ' · ↪ CARRIED ' + o.rel.map(r => 'S' + r[0] + '#' + r[1] + ' (+' + r[2] + ' ms)').join(', ') : '') + (o.src === 'ygc' ? ' · YGC main' : '') + (o.y2 ? ' · + YGC wind' : '') + (o.air ? ' · + air' : '');
+    case 'wu': return 'Calypso ' + o.inst + ' m/s from ' + o.dir + '°';
+    case 'cal': return 'Calypso ' + o.unit + ' → ' + o.state;
+    case 'cal_err': case 'cal_note': return 'Calypso: ' + o.msg;
+    case 'boot': return 'BOOT ' + o.fw + ' · ' + o.role + (o.role === 'remote' ? ' S' + o.station : '') + ' · reset: ' + (RESET[o.reset] || o.reset) + ' · charge settings ' + (o.charge ? 'applied' : 'NOT applied') + ' · Calypso ' + (o.cal || 'none') + (o.ygc ? ' · YGC' + (o.ygc === 2 ? ' (TX/RX swapped)' : '') : '');
+    case 'radio': return 'LoRa radio ' + (o.status === 0 ? 'OK' : 'ERROR ' + o.status) + ' · ' + o.freq + ' MHz SF' + o.sf + (o.dbm !== undefined ? ' · ' + o.dbm + ' dBm' : '');
+    case 'log': return o.tag + ': ' + o.msg;
+    case 'compass': return 'COMPASS magnetometer ' + (o.mag ? 'OK' : 'FAILED: ' + o.magErr) + ' · accelerometer ' + (o.acc ? 'OK' : 'FAILED: ' + o.accErr);
+    case 'mag': return 'mag ' + (Array.isArray(o.m) ? o.m.join(' / ') + ' µT |B| ' + o.b : 'no sample') + ' · acc ' + (Array.isArray(o.a) ? o.a.join(' / ') + ' g' : '—') + (o.ovf ? ' · overflow ' + o.ovf : '') + (o.err ? ' · I2C errors ' + o.err : '');
+    case 'power_key': return o.state === 'hold' ? 'PWR held: powering off unless released' : 'PWR released: power-off cancelled';
+    case 'power_off': return 'POWER OFF (PWR button) at ' + (o.mv / 1000).toFixed(2) + ' V, up ' + o.up + ' s';
+    case 'relay_plan': return 'RELAY PLAN · ' + planText(o.need, o.plan);
+    case 'recovered': return '↪ S' + o.st + ' seq ' + o.seq + ' recovered (hole filled' + (o.via ? ' via S' + o.via : '') + ')';
+    case 'test_drop': return 'TEST: S' + o.st + ' seq ' + o.seq + ' direct packet ignored by the Hub';
+    case 'status': return 'status · ' + l.text;
+    default: return l.text;
+  }
+}
+
+function logRow(l) {
+  const d = el('div', 'ln' + (l.lvl ? ' ' + l.lvl : ''));
+  d.append(el('span', 't', hhmmss(l.t) + ' '), el('span', 's', (l.id !== '?' ? l.id : l.src) + ' '), document.createTextNode(summary(l)));
+  return d;
+}
+
+function renderLog(full) {
+  if ($('fPause').checked && !full) return;
+  const box = $('log');
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
+  if (full || S.shown > S.logs.length) {
+    const rows = []; for (let i = S.logs.length - 1; i >= 0 && rows.length < LOG_SHOW; i--) if (logMatches(S.logs[i])) rows.push(S.logs[i]);
+    box.replaceChildren(...rows.reverse().map(logRow));
+  } else {
+    for (let i = S.shown; i < S.logs.length; i++) if (logMatches(S.logs[i])) box.append(logRow(S.logs[i]));
+    while (box.childElementCount > LOG_SHOW) box.firstElementChild.remove();
+  }
+  S.shown = S.logs.length;
+  $('logCount').textContent = S.logs.length + ' lines';
+  if (atBottom || full) box.scrollTop = box.scrollHeight;
+}
+
+// ---------------- relay (S8 / S9) ----------------
+// Per station over the last 60 s of Hub wind lines: direct vs relayed readings, carriers, relay delay.
+function relayStats(t) {
+  if (S.relayCache && S.relayCache.t === t) return S.relayCache.m;
+  const m = new Map();
+  for (let i = S.wind.length - 1; i >= 0; i--) {
+    const w = S.wind[i];
+    if (t - w.t > RELAY_WIN) break;
+    if (!m.has(w.st)) m.set(w.st, { st: w.st, id: w.id, direct: 0, relayed: 0, minSeq: w.seq, maxSeq: w.seq, tMin: w.t, tMax: w.t, via: new Map(), ages: [], lastDirect: 0, lastRelay: 0, lastVia: 0 });
+    const r = m.get(w.st);
+    r.minSeq = Math.min(r.minSeq, w.seq); r.maxSeq = Math.max(r.maxSeq, w.seq); r.tMin = Math.min(r.tMin, w.t); r.tMax = Math.max(r.tMax, w.t);
+    if (w.via) {
+      r.relayed++; r.via.set(w.via, (r.via.get(w.via) || 0) + 1); r.ages.push(Number(w.age) || 0);
+      if (w.t > r.lastRelay) { r.lastRelay = w.t; r.lastVia = w.via; }
+    } else { r.direct++; r.lastDirect = Math.max(r.lastDirect, w.t); }
+  }
+  for (const r of m.values()) {
+    // expected readings = sequence span (1 per second), unless the station restarted inside the window (span
+    // much longer than the time covered): then fall back to the seconds covered
+    const spanSeq = r.maxSeq - r.minSeq + 1, spanT = Math.round((r.tMax - r.tMin) / 1000) + 1;
+    r.expected = Math.max(1, spanSeq <= spanT * 1.5 + 5 ? spanSeq : spanT, r.direct + r.relayed);
+    r.ages.sort((a, b) => a - b);
+    r.medianAge = r.ages.length ? r.ages[r.ages.length >> 1] : null;
+    r.pathNow = t - r.lastDirect < PATH_MS ? 'direct' : t - r.lastRelay < PATH_MS ? 'via S' + r.lastVia : 'no signal';
+  }
+  S.relayCache = { t, m };
+  return m;
+}
+
+function renderRelay(t) {
+  const m = relayStats(t);
+  const hubB = [...S.boards.values()].find(b => b.role === 'hub' && b.status && t - b.statusAt < STALE_MS);
+  const hubSt = hubB ? hubB.status.stations || [] : [];
+  const lora = hubB && hubB.status.lora || {};
+  let note;
+  if (!hubB) note = 'Needs the Hub (USB or Bluetooth).';
+  else if (lora.beacon === undefined) note = lora.relay === undefined ? 'Hub firmware without relay (before S8).' : 'Hub S8: every Remote carries everything it hears (no beacon in this firmware).';
+  else if (!lora.beacon) note = 'Hub beacon OFF (no GPS pulse at the Hub): every Remote carries everything it hears.';
+  else note = 'Hub beacon ON · plan: ' + planText(lora.need, lora.plan) + (lora.copies ? ' · copies dropped since boot: ' + lora.copies : '');
+  $('relayNote').textContent = note;
+  if (!m.size && !hubSt.length) return;
+  const sts = new Set([...m.keys(), ...hubSt.map(x => x.st)]);
+  const rows = [...sts].sort((a, b) => a - b).map(st => {
+    const r = m.get(st), h = hubSt.find(x => x.st === st), tr = el('tr'), td = (x, c) => el('td', c || '', x);
+    const pct = (n, of) => of ? Math.round(n * 100 / of) + ' %' : '—';
+    if (!r) { tr.append(td('S' + st + (h ? ' · ' + h.id : '')), td('no signal', 'bad'), td('—'), td('—'), td('—'), td('—'), td('—'), td(h && h.direct !== undefined ? h.direct + ' direct · ' + h.relayed + ' relayed' : '—', 'dim')); return tr; }
+    const total = Math.min(r.direct + r.relayed, r.expected);
+    const carriers = [...r.via.entries()].sort((a, b) => b[1] - a[1]).map(([v, n]) => 'S' + v + ' (' + n + ')').join(', ');
+    tr.append(td('S' + st + ' · ' + r.id),
+      td(r.pathNow, r.pathNow === 'direct' ? 'ok' : r.pathNow === 'no signal' ? 'bad' : 'rel'),
+      td(pct(r.direct, r.expected), r.direct / r.expected >= 0.9 ? 'ok' : r.direct / r.expected >= 0.7 ? 'warn' : 'bad'),
+      td(pct(r.relayed, r.expected), r.relayed ? 'rel' : 'dim'),
+      td(pct(total, r.expected), total / r.expected >= 0.9 ? 'ok' : total / r.expected >= 0.7 ? 'warn' : 'bad'),
+      td(carriers || '—', carriers ? 'rel' : 'dim'),
+      td(r.medianAge == null ? '—' : r.medianAge + ' ms median'),
+      td(h && h.direct !== undefined ? h.direct + ' direct · ' + h.relayed + ' relayed' + (h.rec ? ' · ' + h.rec + ' holes filled' : '') : '—', 'dim'));
+    return tr;
+  });
+  $('relayTable').replaceChildren(...rows);
+}
+
+// ---------------- positions ----------------
+function validPos(lat, lon) {
+  return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat === 0 && lon === 0);
+}
+// Local east/north offsets in metres on the WGS84 ellipsoid (meridian and prime-vertical radii at the mean
+// latitude). Checked against GeographicLib's geodesic in pocconsoletest: < 1 cm over 100 m.
+const WGS_A = 6378137, WGS_F = 1 / 298.257223563, WGS_E2 = WGS_F * (2 - WGS_F);
+function enu(from, to) {
+  const k = Math.PI / 180, phi = (from.lat + to.lat) / 2 * k, w = 1 - WGS_E2 * Math.sin(phi) ** 2;
+  const M = WGS_A * (1 - WGS_E2) / w ** 1.5, N = WGS_A / Math.sqrt(w);
+  return { e: (to.lon - from.lon) * k * N * Math.cos(phi), n: (to.lat - from.lat) * k * M };
+}
+function distBear(from, to) {
+  const d = enu(from, to);
+  return { d: Math.hypot(d.e, d.n), brg: (Math.atan2(d.e, d.n) * 180 / Math.PI + 360) % 360 };
+}
+const fmtM = m => m < 1000 ? m.toFixed(1) + ' m' : (m / 1000).toFixed(3) + ' km';
+const fmtBrg = b => String(Math.round(b) % 360).padStart(3, '0') + '°';
+const boardLabel = b => b.role === 'hub' ? 'Hub' : b.station ? 'S' + b.station : b.id;
+
+function positioned(t) {
+  return [...S.boards.values()].filter(b => b.pos && t - b.pos.at < 120000)
+    .sort((a, b) => (a.role === 'hub' ? -1 : 0) - (b.role === 'hub' ? -1 : 0) || (a.station || 99) - (b.station || 99));
+}
+
+function renderPositions(t) {
+  const list = positioned(t);
+  if (!list.length) return;
+  const hub = list.find(b => b.role === 'hub');
+  const rows = list.map(b => {
+    const p = b.pos, tr = el('tr'), td = (x, c) => el('td', c || '', x);
+    let from = '—';
+    if (hub && b !== hub) { const r = distBear(hub.pos, p); from = fmtM(r.d) + ' @ ' + fmtBrg(r.brg); }
+    const acc = p.via === 'gps' ? (p.settling ? 'settling (' + (p.n || 0) + '/' + SETTLE_N + ') · ' : '') + (p.hdop ? 'HDOP ' + Number(p.hdop).toFixed(1) : '') + (p.n ? ' · avg ' + p.n + ' fixes' : '') + (p.sats ? ' · ' + p.sats + ' sats' : '')
+      : 'via Hub' + (p.sats ? ' · ' + p.sats + ' sats' : '');
+    tr.append(td(boardLabel(b) + ' · ' + b.id), td(p.lat.toFixed(6) + ', ' + p.lon.toFixed(6)), td(from), td(acc, 'dim'), td(fmtAge(t - p.at), t - p.at > 30000 ? 'warn' : ''));
+    return tr;
+  });
+  $('posTable').replaceChildren(...rows);
+  const st = list.filter(b => b.role !== 'hub');
+  const pairs = [];
+  for (let i = 0; i < st.length; i++) for (let j = i + 1; j < st.length; j++) {
+    const r = distBear(st[i].pos, st[j].pos);
+    pairs.push(boardLabel(st[i]) + ' → ' + boardLabel(st[j]) + ': ' + fmtM(r.d) + ' @ ' + fmtBrg(r.brg));
+  }
+  $('posPairs').textContent = pairs.join('   ·   ');
+  plotPositions(list, hub || list[0]);
+  if (S.map) updateMap(list);
+}
+
+// North-up local plot (no internet needed): metres from the Hub, scale bar, labels.
+function plotPositions(list, ref) {
+  const svg = $('posPlot'), NS = 'http://www.w3.org/2000/svg';
+  const mk = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
+  const pts = list.map(b => ({ b, ...enu(ref.pos, b.pos) }));
+  const span = Math.max(10, ...pts.map(p => Math.max(Math.abs(p.e), Math.abs(p.n)))) * 1.25;
+  const X = e => 200 + e / span * 170, Y = n => 200 - n / span * 170;
+  const nodes = [mk('rect', { x: 0, y: 0, width: 400, height: 400, fill: 'none' })];
+  const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find(s => span / s <= 5) || 10000;
+  for (let g = -Math.floor(span / step) * step; g <= span; g += step) {
+    nodes.push(mk('line', { x1: X(g), y1: 0, x2: X(g), y2: 400, stroke: '#262c31', 'stroke-width': g === 0 ? 1.5 : 0.7 }));
+    nodes.push(mk('line', { x1: 0, y1: Y(g), x2: 400, y2: Y(g), stroke: '#262c31', 'stroke-width': g === 0 ? 1.5 : 0.7 }));
+  }
+  nodes.push(mk('text', { x: 392, y: 18, fill: '#8a949c', 'font-size': 12, 'text-anchor': 'end' }, 'N ↑   grid ' + step + ' m'));
+  const hub = pts.find(p => p.b.role === 'hub');
+  for (const p of pts) {
+    if (hub && p !== hub) {
+      nodes.push(mk('line', { x1: X(hub.e), y1: Y(hub.n), x2: X(p.e), y2: Y(p.n), stroke: '#2a6c9c', 'stroke-width': 1.5, 'stroke-dasharray': '4 3' }));
+      const r = Math.hypot(p.e - hub.e, p.n - hub.n);
+      // label just short of the station, so stations on one line don't stack their labels
+      nodes.push(mk('text', { x: X(hub.e) + (X(p.e) - X(hub.e)) * 0.82 + 10, y: Y(hub.n) + (Y(p.n) - Y(hub.n)) * 0.82 + 16, fill: '#5aa9e6', 'font-size': 12 }, fmtM(r)));
+    }
+  }
+  // relay links (last 10 s): purple arrow from the station to the one carrying it
+  const rs = relayStats(now());
+  for (const p of pts) {
+    const r = p.b.station && rs.get(p.b.station);
+    if (!r || !r.lastVia || now() - r.lastRelay > 10000) continue;
+    const c = pts.find(q => q.b.role !== 'hub' && q.b.station === r.lastVia);
+    if (!c) continue;
+    nodes.push(mk('line', { x1: X(p.e), y1: Y(p.n), x2: X(c.e), y2: Y(c.n), stroke: '#b48cf2', 'stroke-width': 3, 'marker-end': 'url(#relArrow)' }));
+    nodes.push(mk('text', { x: (X(p.e) + X(c.e)) / 2 + 8, y: (Y(p.n) + Y(c.n)) / 2 - 6, fill: '#b48cf2', 'font-size': 12 }, 'relay'));
+  }
+  const defs = mk('defs', {}), mrk = mk('marker', { id: 'relArrow', viewBox: '0 0 10 10', refX: 16, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' });
+  mrk.append(mk('path', { d: 'M0,0 L10,5 L0,10 z', fill: '#b48cf2' })); defs.append(mrk); nodes.unshift(defs);
+  for (const p of pts) {
+    const isHub = p.b.role === 'hub';
+    nodes.push(mk('circle', { cx: X(p.e), cy: Y(p.n), r: isHub ? 7 : 6, fill: isHub ? '#e5b64a' : '#4cc38a', stroke: '#0f1214', 'stroke-width': 2 }));
+    nodes.push(mk('text', { x: X(p.e) + 10, y: Y(p.n) + 4, fill: '#e6e9eb', 'font-size': 13, 'font-weight': 600 }, boardLabel(p.b)));
+  }
+  svg.replaceChildren(...nodes);
+}
+
+// Optional OpenStreetMap view (Leaflet 1.9.4 from unpkg, pinned by SRI). Loaded only when asked for.
+const LEAFLET = { js: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', jsSri: 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=',
+  css: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', cssSri: 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=' };
+function loadLeaflet() {
+  if (window.L) return Promise.resolve(window.L);
+  return new Promise((ok, fail) => {
+    const css = el('link'); css.rel = 'stylesheet'; css.href = LEAFLET.css; css.integrity = LEAFLET.cssSri; css.crossOrigin = '';
+    const js = el('script'); js.src = LEAFLET.js; js.integrity = LEAFLET.jsSri; js.crossOrigin = '';
+    js.onload = () => window.L ? ok(window.L) : fail(new Error('Leaflet missing'));
+    js.onerror = () => fail(new Error('map library could not be loaded (offline?)'));
+    document.head.append(css, js);
+  });
+}
+async function showMap() {
+  const box = $('posMap');
+  if (S.map) { const on = box.style.display === 'none'; box.style.display = on ? 'block' : 'none'; $('btnMap').textContent = on ? 'Hide map' : 'Show map'; $('btnFit').style.display = on ? '' : 'none'; if (on) S.map.invalidateSize(); return; }
+  $('btnMap').disabled = true; $('posNote').textContent = 'Loading map…';
+  try {
+    const L = await loadLeaflet();
+    box.style.display = 'block';
+    S.map = L.map(box, { zoomControl: true }).setView([46.05, 14.5], 13);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(S.map);
+    S.mapMarks = new Map(); S.mapFitted = false;
+    $('btnMap').textContent = 'Hide map'; $('btnFit').style.display = '';
+    $('posNote').textContent = 'Map: © OpenStreetMap contributors. The plot on the right works without internet.';
+    updateMap(positioned(now()));
+  } catch (e) {
+    $('posNote').textContent = 'Map not available: ' + e.message + '. The plot shows the same positions.';
+  } finally { $('btnMap').disabled = false; }
+}
+function updateMap(list) {
+  const L = window.L;
+  if (!L || !S.map) return;
+  for (const b of list) {
+    const ll = [b.pos.lat, b.pos.lon];
+    let m = S.mapMarks.get(b.id);
+    if (!m) {
+      const tip = el('span', null, boardLabel(b) + ' · ' + b.id);
+      m = L.circleMarker(ll, { radius: 8, color: '#0f1214', weight: 2, fillColor: b.role === 'hub' ? '#e5b64a' : '#4cc38a', fillOpacity: 1 })
+        .bindTooltip(tip, { permanent: true, direction: 'right', offset: [8, 0] }).addTo(S.map);
+      S.mapMarks.set(b.id, m);
+    } else m.setLatLng(ll);
+  }
+  if (!S.relayLines) S.relayLines = new Map();
+  const rs = relayStats(now());
+  for (const b of list) {
+    const r = b.station && b.role !== 'hub' && rs.get(b.station);
+    const c = r && r.lastVia && now() - r.lastRelay <= 10000 && list.find(x => x.role !== 'hub' && x.station === r.lastVia);
+    let ln = S.relayLines.get(b.id);
+    if (c) {
+      const pts = [[b.pos.lat, b.pos.lon], [c.pos.lat, c.pos.lon]];
+      if (!ln) { ln = L.polyline(pts, { color: '#b48cf2', weight: 4, opacity: 0.9 }).bindTooltip(el('span', null, boardLabel(b) + ' relayed by ' + boardLabel(c))).addTo(S.map); S.relayLines.set(b.id, ln); }
+      else ln.setLatLngs(pts);
+    } else if (ln) { ln.remove(); S.relayLines.delete(b.id); }
+  }
+  if (!S.mapFitted && list.length) { fitMap(list); S.mapFitted = true; }
+}
+function fitMap(list) {
+  if (!S.map || !list.length) return;
+  if (list.length === 1) S.map.setView([list[0].pos.lat, list[0].pos.lon], 18);
+  else S.map.fitBounds(list.map(b => [b.pos.lat, b.pos.lon]), { padding: [40, 40], maxZoom: 19 });
+}
+
+function render() {
+  const t = now();
+  renderSources(); renderBoards(t); renderRelay(t); renderTiming(); renderPositions(t);
+  if (S.logDirty) { S.logDirty = false; renderLog(false); }
+}
+
+// ---------------- export ----------------
+function download(name, text, type) {
+  const a = el('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
+function saveLog() {
+  const head = 'SEN POC Console ' + VERSION + ' · ' + new Date().toISOString() + '\n' + navigator.userAgent + '\nSources: ' + S.sources.map(s => s.label + (s.boardId ? '=' + s.boardId : '')).join(', ') + '\n\n';
+  download('sen-poc-log-' + stamp() + '.txt', head + S.logs.map(l => new Date(l.t).toISOString() + '\t' + l.src + '\t' + l.id + '\t' + l.text).join('\n') + '\n', 'text/plain');
+}
+const CSV_COLS = ['pc_time_utc', 'station', 'board_id', 'seq', 'hub_ms', 'live', 'speed_ms', 'dir_from_deg', 'calypso', 'calypso_batt_pct', 'rssi_dbm', 'snr_db', 'gps_fix', 'slotted', 'lost', 'packet_v', 'board_batt_mv', 'gps_sats', 'usb', 'charging', 'lat', 'lon', 'via', 'relay_age_ms', 'wind_source', 'ygc_live', 'ygc_speed_ms', 'ygc_dir_from_deg', 'air_temp_c', 'air_rh_pct', 'air_station_p_hpa'];
+function csvCell(v) { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+function saveCsv() {
+  const rows = S.wind.map(w => [new Date(w.t).toISOString(), w.st, w.id, w.seq, w.hubMs, w.live ? 1 : 0, w.spd, w.dir, w.cal, w.batt, w.rssi, w.snr, w.gps ? 1 : 0, w.slot ? 1 : 0, w.lost, w.v, w.bv, w.sats, w.usb ? 1 : 0, w.chg ? 1 : 0, validPos(w.lat, w.lon) ? w.lat.toFixed(7) : '', validPos(w.lat, w.lon) ? w.lon.toFixed(7) : '', w.via || '', w.via ? w.age : '', w.src === 'ygc' ? 'ygc' : 'calypso', w.y2 ? (w.y2.live ? 1 : 0) : '', w.y2 && w.y2.live ? w.y2.spd : '', w.y2 && w.y2.live ? w.y2.dir : '', w.air ? w.air.t : '', w.air ? w.air.rh : '', w.air ? w.air.p : ''].map(csvCell).join(','));
+  download('sen-poc-wind-' + stamp() + '.csv', CSV_COLS.join(',') + '\n' + rows.join('\n') + '\n', 'text/csv');
+}
+
+// ---------------- wiring ----------------
+function init() {
+  const hasSerial = 'serial' in navigator, hasBt = 'bluetooth' in navigator;
+  $('btnUsb').disabled = !hasSerial; $('btnBt').disabled = !hasBt;
+  const missing = [!hasSerial && 'USB (Web Serial)', !hasBt && 'Bluetooth'].filter(Boolean);
+  $('caps').textContent = missing.length ? missing.join(' and ') + ' not available in this browser: use Chrome or Edge on the Mac, from https or localhost.' : '';
+  $('btnUsb').onclick = connectUsb;
+  $('btnBt').onclick = connectBt;
+  $('btnSaveLog').onclick = saveLog;
+  $('btnSaveCsv').onclick = saveCsv;
+  $('btnMap').onclick = showMap;
+  $('btnFit').onclick = () => fitMap(positioned(now()));
+  $('btnClear').onclick = () => { S.logs = []; S.wind = []; S.plan = null; S.relayCache = null; $('relayTable').replaceChildren(); $('relayNote').textContent = 'Cleared.'; S.timing.clear(); S.boards.clear(); S.shown = 0; $('boards').replaceChildren(el('div', 'empty', 'Cleared. Waiting for data…')); $('timing').replaceChildren(); $('posTable').replaceChildren(); $('posPairs').textContent = ''; $('posPlot').replaceChildren(); renderLog(true); };
+  for (const id of ['fBoard', 'fErr', 'fStatus', 'fNoisy', 'fRelay', 'fRaw', 'fText', 'fPause']) $(id).addEventListener('input', () => renderLog(true));
+  setInterval(render, 300);
+}
+window.__poc = { S, handleLine, relayStats, planText, makeLineReader, addSource, timingStats, render, renderLog, saveCsv, saveLog, VERSION, enu, distBear, validPos, showMap };
+init();
+</script>
+</body>
+</html>

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0a0c0f">
-<title>SEN Test Bench V2.5.0</title>
+<title>SEN Test Bench V2.6.0</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="probe-icon-192.png">
 <link rel="apple-touch-icon" href="probe-icon-192.png">
@@ -121,6 +121,21 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 #tab-boards .b.on{color:var(--ok);border-color:#2d6b4e}
 #tab-boards .b.warn{color:var(--warn);border-color:#7a6127}
 #tab-boards .b.bad{color:var(--bad);border-color:#80382f}
+#tab-boards .cmp{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:4px 0 8px}
+#tab-boards .cmp-h{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--dim);margin-bottom:4px}
+#tab-boards .cmp-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#tab-boards .cmp-t{background:rgba(255,255,255,.04);border-radius:6px;padding:4px 6px;text-align:center;min-width:0}
+#tab-boards .cmp-l{font-size:11px;color:var(--dim)}
+#tab-boards .cmp-n{font-size:22px;white-space:nowrap;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15}
+#tab-boards .cmp-t.ok .cmp-n{color:var(--ok)}#tab-boards .cmp-t.warn .cmp-n{color:var(--warn)}#tab-boards .cmp-t.bad .cmp-n{color:var(--bad)}
+#tab-boards .cmp-line{font-size:14px;font-weight:600;margin-top:6px}
+#tab-boards .cmp-turn{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
+#tab-boards .cmp-btn{font-size:15px;font-weight:700;padding:6px 14px}
+#tab-boards .cmp-bar{flex:1 1 120px;height:12px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden}
+#tab-boards .cmp-fill{height:100%;background:var(--acc)}#tab-boards .cmp-fill.done{background:var(--ok)}
+#tab-boards .cmp-pct{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+#tab-boards .cmp-hint{font-size:12px;flex:1 1 160px}
+#tab-boards .cmp-res{font-size:13px;margin-top:6px;overflow-wrap:anywhere}
 #tab-boards .kv{display:grid;grid-template-columns:76px minmax(0,1fr);gap:2px 8px;font-size:12px}
 #tab-boards .kv .k{color:var(--dim)}
 #tab-boards .kv .v{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
@@ -154,7 +169,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 </style>
 </head>
 <body>
-<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.5.0</span></h1>
+<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.6.0</span></h1>
 <div class="sub">Testing, debugging and troubleshooting for the SEN platform: BLE devices (former Probe) and SEN boards over USB / Bluetooth (former POC Console). Device profiles: Calypso Mini (wind), FX Pocket Pro (chrono, GATT), FX True Ballistic (radar, GATT), FX Pocket V2/D1 (chrono, broadcast), LabRadar LX (chrono), Element Titan / Helix and AEA BC1500 (rangefinders), Generic (anything else). Chrome on Android or desktop, HTTPS only.</div>
 <div class="strip" id="strip" aria-label="Devices"></div>
 
@@ -2012,7 +2027,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 <script>
 (() => {   // ===== Boards (former SEN POC Console V1.3.0), own scope =====
 'use strict';
-const VERSION = 'V2.5.0';   // Test Bench version (Boards = former POC Console V1.3.0)
+const VERSION = 'V2.6.0';   // Test Bench version (Boards = former POC Console V1.3.0)
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
 const DBG_CMD = '5e4e0202-0000-4000-8000-5e4e5e4e0000';   // S11 firmware: write a text command, e.g. 'ota'
@@ -2021,7 +2036,7 @@ const STALE_MS = 5000, LOG_KEEP = 50000, LOG_SHOW = 2000, LINE_CAP = 8000, TIMIN
 const CALM = 0.2, SLOT_W = 150;
 const RESET = ['unknown', 'power-on', 'external pin', 'software', 'PANIC', 'interrupt watchdog', 'task watchdog',
   'watchdog', 'deep sleep', 'BROWNOUT', 'SDIO', 'USB', 'JTAG', 'eFuse', 'power glitch', 'CPU lockup'];
-const NOISY = new Set(['wind', 'wu', 'tx', 'ygc_raw']);
+const NOISY = new Set(['wind', 'wu', 'tx', 'ygc_raw', 'mag']);
 const RELAY_WIN = 60000, PATH_MS = 3000;   // relay table window; 'path now' looks at the last 3 s
 const SETTLE_N = 30;   // firmware S6-0.7.1: a position counts once 30 fixes are averaged at HDOP <= 2
 
@@ -2054,7 +2069,7 @@ function board(id) {
 // ---------------- line handling (shared by USB and Bluetooth) ----------------
 function lineLevel(ev, obj) {
   if (!ev) return 'raw';
-  if (ev === 'cal_err' || (ev === 'boot' && [4, 5, 6, 7, 9, 14, 15].includes(obj.reset)) ||
+  if (ev === 'cal_err' || (ev === 'compass' && !(obj.mag && obj.acc)) || (ev === 'boot' && [4, 5, 6, 7, 9, 14, 15].includes(obj.reset)) ||
       (ev === 'radio' && obj.status !== 0) || (ev === 'log' && obj.lvl === 'error')) return 'err';
   if ((ev === 'wind' && obj.via) || (ev === 'tx' && Array.isArray(obj.rel) && obj.rel.length) || ev === 'relay_plan' || ev === 'recovered' || ev === 'test_drop') return 'rel';
   if (ev === 'rx_foreign' || (ev === 'log' && obj.lvl === 'warn') || (ev === 'tx' && obj.ok === false) || ev === 'power_off') return 'wrn';
@@ -2107,6 +2122,12 @@ function handleLine(src, text, t = now()) {
     const b = board(src.boardId);
     b.ota = null;
     b.boots++; b.lastBoot = { t, reset: obj.reset, charge: obj.charge }; b.role = obj.role; b.station = obj.station; b.fw = obj.fw;
+  } else if (ev === 'compass' && src.boardId) {             // V2.6.0 (firmware S12+): what the compass chips answered
+    board(src.boardId).compass = obj;
+  } else if (ev === 'mag' && src.boardId) {                 // raw magnetometer (µT) + accelerometer (g), 2 Hz
+    const b = board(src.boardId);
+    b.mag = { t, ...obj };
+    cmpTurnPush(b, obj.m, obj.a);
   } else if (ev === 'wu' && src.boardId) {
     board(src.boardId).lastWu = { t, inst: Number(obj.inst), dir: Number(obj.dir) };
     sensPush(src.boardId, 'cal', 'direct', t, obj.inst, obj.dir);
@@ -2135,7 +2156,7 @@ function handleLine(src, text, t = now()) {
       if (tm.pts.length > TIMING_KEEP) tm.pts.shift();
     }
   }
-  if (lineLevel(ev, obj) === 'err' && src.boardId) {
+  if (lineLevel(ev, obj) === 'err' && src.boardId && ev !== 'compass') {   // compass: shown in its own block
     const b = board(src.boardId);
     b.lastErr = obj.msg || (ev === 'boot' ? 'reset: ' + (RESET[obj.reset] || obj.reset) : text); b.lastErrAt = t;
   }
@@ -2348,8 +2369,129 @@ function renderBoard(b, t) {
   if (b.lastBoot) kv(box, 'Last boot', hhmmss(b.lastBoot.t) + ' · ' + (RESET[b.lastBoot.reset] || b.lastBoot.reset) + (b.boots > 1 ? ' · ' + b.boots + ' boots seen' : ''), [4, 5, 6, 7, 9, 14, 15].includes(b.lastBoot.reset) ? 'bad' : 'dim');
   if (b.lastErr) kv(box, 'Last error', hhmmss(b.lastErrAt) + ' · ' + b.lastErr, 'bad');
   if (!st && !hub) kv(box, 'State', 'no data for ' + fmtAge(t - lastAny), 'warn');
+  const cmp = cmpPanel(b, t);                             // V2.6.0: compass block
+  if (cmp) card.append(cmp);
   card.append(box);
   return card;
+}
+
+// S15 compass panel (firmware S12+ "mag" / "compass" lines): big live numbers, a guided full turn, a plain result.
+// Turn: the two axes that swing are the horizontal ones (the accelerometer's up axis when it runs, else the axis
+// that moves least); the angle swept round the middle of their range is the progress. Done at ≥ 350° with
+// both swings within 30 % of each other (a real full circle). Expected swing = 2 × the local horizontal field.
+const AX = ['X', 'Y', 'Z'];
+const CMP_H_UT = 22.2;                // horizontal field, Ljubljana (WMM2025, 2026.9)
+function fmtVec(v, d) { return AX.map((a, i) => a + ' ' + v[i].toFixed(d)).join(' · '); }
+function fmtSigned(v) { return (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1); }
+function cmpUp(a) {                   // {k, sign, off°} from an accelerometer vector, or null
+  if (!Array.isArray(a)) return null;
+  const g = Math.hypot(...a);
+  if (!(g > 0.5)) return null;
+  const abs = a.map(Math.abs), k = abs.indexOf(Math.max(...abs));
+  return { k, sign: a[k] > 0 ? '+' : '−', off: Math.acos(Math.min(1, abs[k] / g)) * 180 / Math.PI };
+}
+// Centre of the circle through the points in axes i, j (algebraic least-squares fit: x² + y² + Dx + Ey + F = 0),
+// so a part turn is measured round the true centre, not the middle of the arc's box. null when not solvable.
+function cmpCentre(pts, i, j) {
+  if (pts.length < 5) return null;
+  let sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, sz = 0, sxz = 0, syz = 0;
+  const n = pts.length, mx = pts.reduce((a, p) => a + p[i], 0) / n, my = pts.reduce((a, p) => a + p[j], 0) / n;
+  for (const p of pts) {
+    const x = p[i] - mx, y = p[j] - my, z = x * x + y * y;
+    sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y; sz += z; sxz += x * z; syz += y * z;
+  }
+  const M = [[sxx, sxy, sx], [sxy, syy, sy], [sx, sy, n]], r = [-sxz, -syz, -sz];
+  const det = m => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+  const d = det(M);
+  if (!(Math.abs(d) > 1e-6 * Math.pow(sxx + syy + 1, 2) * n)) return null;
+  const col = (k) => det(M.map((row, a) => row.map((v, b) => (b === k ? r[a] : v))));
+  const D = col(0) / d, E = col(1) / d;
+  return [mx - D / 2, my - E / 2];
+}
+function cmpTurnStart(b) { b.turn = { on: true, done: false, pts: [], up: null, covered: 0, spans: [0, 0, 0] }; }
+function cmpTurnPush(b, m, a) {
+  const tr = b.turn;
+  if (!tr || !tr.on || !Array.isArray(m)) return;
+  tr.pts.push(m.slice(0, 3));
+  if (tr.pts.length > 600) tr.pts.shift();             // 5 min at 2 Hz is plenty for one turn
+  const u = cmpUp(a);
+  if (u) tr.up = u.k;
+  const min = [0, 1, 2].map(i => Math.min(...tr.pts.map(p => p[i]))), max = [0, 1, 2].map(i => Math.max(...tr.pts.map(p => p[i])));
+  tr.spans = max.map((x, i) => x - min[i]);
+  tr.min = min; tr.max = max;
+  let k = tr.up;
+  if (k == null) { const s = tr.spans; k = s.indexOf(Math.min(...s)); }
+  const [i, j] = [0, 1, 2].filter(n => n !== k);
+  tr.axes = [i, j, k];
+  if (Math.max(tr.spans[i], tr.spans[j]) < 4) { tr.covered = 0; return; }   // not moving yet
+  const c = cmpCentre(tr.pts, i, j) || [(min[i] + max[i]) / 2, (min[j] + max[j]) / 2];
+  let prev = null, cum = 0, lo = 0, hi = 0;
+  for (const p of tr.pts) {
+    const ang = Math.atan2(p[j] - c[1], p[i] - c[0]);
+    if (prev != null) { let d = ang - prev; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; cum += d; lo = Math.min(lo, cum); hi = Math.max(hi, cum); }
+    prev = ang;
+  }
+  tr.covered = Math.min(360, (hi - lo) * 180 / Math.PI);
+  const si = tr.spans[i], sj = tr.spans[j];
+  if (tr.covered >= 350 && Math.min(si, sj) / Math.max(si, sj) >= 0.7) { tr.on = false; tr.done = true; }
+}
+function cmpResult(tr) {              // plain-text lines for the finished turn
+  const [i, j, k] = tr.axes;
+  const swing = (tr.spans[i] + tr.spans[j]) / 2, ratio = swing / (2 * CMP_H_UT);
+  const verdict = ratio >= 0.7 && ratio <= 1.4 ? 'scaling OK: the big |B| is metal in the box (step 2 calibrates it out)'
+    : ratio > 2.5 ? 'readings look ' + ratio.toFixed(1) + '× too big: scaling problem in the firmware'
+    : 'unclear: turn again, slowly, away from metal';
+  const mid = [0, 1, 2].map(n => (tr.min[n] + tr.max[n]) / 2);
+  return [
+    'Swing ' + AX[i] + ' ' + tr.spans[i].toFixed(1) + ' µT, ' + AX[j] + ' ' + tr.spans[j].toFixed(1) + ' µT (expect ≈ ' + (2 * CMP_H_UT).toFixed(0) + ') → ' + verdict,
+    'Offset from the box: ' + AX.map((a, n) => a + ' ' + fmtSigned(mid[n])).join(' · ') + ' µT',
+    'Up axis ' + AX[k] + ' moved ' + tr.spans[k].toFixed(1) + ' µT during the turn' + (tr.spans[k] > 8 ? ' (box tilted while turning)' : ''),
+  ];
+}
+function cmpPanel(b, t) {             // the whole compass block for a board card, or null when the board sends none
+  const c = b.compass, m = b.mag && t - b.mag.t < STALE_MS ? b.mag : null;
+  if (!c && !m) return null;
+  const box = el('div', 'cmp');
+  box.append(el('div', 'cmp-h', 'Compass'));
+  const tiles = el('div', 'cmp-tiles');
+  const tile = (label, val, cls) => { const d = el('div', 'cmp-t' + (cls ? ' ' + cls : '')); d.append(el('div', 'cmp-l', label), el('div', 'cmp-n', val)); return d; };
+  const has = m && Array.isArray(m.m);
+  for (let n = 0; n < 3; n++) tiles.append(tile(AX[n] + ' µT', has ? m.m[n].toFixed(0) : '—'));   // whole µT: fits 412 px
+  const bv = has ? Number(m.b) : NaN;
+  tiles.append(tile('|B| µT', has ? bv.toFixed(0) : '—', !has ? '' : m.ovf || bv > 120 ? 'bad' : bv > 65 || bv < 25 ? 'warn' : 'ok'));
+  box.append(tiles);
+  if (m && m.ovf) box.append(el('div', 'cmp-line bad', 'Magnetometer OVERFLOW: a magnet or steel right next to the board'));
+  if (c && !c.mag) box.append(el('div', 'cmp-line bad', 'Magnetometer missing: ' + c.magErr));
+  const u = m ? cmpUp(m.a) : null;
+  if (u) box.append(el('div', 'cmp-line' + (u.off > 3 ? ' warn' : ''), 'Up = ' + u.sign + AX[u.k] + ' · tilt ' + u.off.toFixed(1) + '°'));
+  else if (c && !c.acc) box.append(el('div', 'cmp-line bad', 'Accelerometer missing: ' + c.accErr + (c.accId != null ? ' (WHO_AM_I ' + c.accId + (c.accRst != null ? ', reset ' + c.accRst : '') + ')' : '')));
+  else if (m) box.append(el('div', 'cmp-line dim', 'Accelerometer: no reading'));
+  const tr = b.turn;
+  const row = el('div', 'cmp-turn');
+  const btn = el('button', 'cmp-btn', tr && tr.on ? 'Stop' : tr && tr.done ? 'Turn again' : 'Start turn');
+  btn.disabled = !has && !(tr && tr.on);
+  btn.addEventListener('pointerdown', () => { if (b.turn && b.turn.on) b.turn = null; else cmpTurnStart(b); });
+  row.append(btn);
+  if (tr) {
+    const pct = Math.round(tr.covered / 3.6);
+    const bar = el('div', 'cmp-bar'), fill = el('div', 'cmp-fill' + (tr.done ? ' done' : ''));
+    fill.style.width = pct + '%';
+    bar.append(fill);
+    row.append(bar, el('div', 'cmp-pct' + (tr.done ? ' ok' : ''), tr.done ? 'Done' : Math.round(tr.covered) + '° of 360°'));
+  } else row.append(el('div', 'cmp-hint dim', 'Press, then turn the station slowly once round (about 30 s)'));
+  box.append(row);
+  if (tr && tr.on && !tr.covered) box.append(el('div', 'cmp-line dim', 'Turn slowly, keep it level…'));
+  if (tr && tr.done) {
+    const lines = cmpResult(tr);
+    for (const l of lines) box.append(el('div', 'cmp-res', l));
+    const cp = el('button', null, 'Copy result');
+    cp.addEventListener('pointerdown', () => {
+      const text = 'Compass turn ' + b.id + ' (' + (b.fw || '?') + ')\n' + lines.join('\n') + '\nmin ' + fmtVec(tr.min, 1) + '\nmax ' + fmtVec(tr.max, 1) + '\n';
+      if (navigator.clipboard) navigator.clipboard.writeText(text);
+    });
+    box.append(cp);
+  }
+  return box;
 }
 
 // S11: firmware update over Wi-Fi
@@ -2633,6 +2775,8 @@ function summary(l) {
     case 'boot': return 'BOOT ' + o.fw + ' · ' + o.role + (o.role === 'remote' ? ' S' + o.station : '') + ' · reset: ' + (RESET[o.reset] || o.reset) + ' · charge settings ' + (o.charge ? 'applied' : 'NOT applied') + ' · Calypso ' + (o.cal || 'none') + (o.ygc ? ' · YGC' + (o.ygc === 2 ? ' (TX/RX swapped)' : '') : '');
     case 'radio': return 'LoRa radio ' + (o.status === 0 ? 'OK' : 'ERROR ' + o.status) + ' · ' + o.freq + ' MHz SF' + o.sf + (o.dbm !== undefined ? ' · ' + o.dbm + ' dBm' : '');
     case 'log': return o.tag + ': ' + o.msg;
+    case 'compass': return 'COMPASS magnetometer ' + (o.mag ? 'OK' : 'FAILED: ' + o.magErr) + ' · accelerometer ' + (o.acc ? 'OK' : 'FAILED: ' + o.accErr + (o.accId != null ? ' (WHO_AM_I ' + o.accId + (o.accRst != null ? ', reset ' + o.accRst : '') + ')' : ''));
+    case 'mag': return 'mag ' + (Array.isArray(o.m) ? o.m.join(' / ') + ' µT |B| ' + o.b : 'no sample') + ' · acc ' + (Array.isArray(o.a) ? o.a.join(' / ') + ' g' : '—') + (o.ovf ? ' · overflow ' + o.ovf : '') + (o.err ? ' · I2C errors ' + o.err : '');
     case 'power_key': return o.state === 'hold' ? 'PWR held: powering off unless released' : 'PWR released: power-off cancelled';
     case 'power_off': return 'POWER OFF (PWR button) at ' + (o.mv / 1000).toFixed(2) + ' V, up ' + o.up + ' s';
     case 'relay_plan': return 'RELAY PLAN · ' + planText(o.need, o.plan);

@@ -2,6 +2,23 @@
 
 `index.html` is always the current app; each version is kept alongside it for rollback.
 
+## Test Bench V2.6.0 + POC Console V1.7.0 — 2026-12-10 (compass block on the board cards, firmware S15-0.15.0)
+- `firmware/`: signed S15-0.15.0; `manifest.json` points at it. Version scheme from now on: stage number = middle
+  number (S15 = 0.15.x); S14 skipped because 0.14.x was used by S13.
+- **Owner:** "I can't see the numbers." The compass rows existed only in the Mac console (V1.5.0/1.6.0 small grey rows),
+  not in the Test Bench. Now every board that sends compass lines gets a **Compass** block on its card, in both apps:
+  - Big X / Y / Z and |B| numbers in whole µT (|B| green 25–65, amber, red above 120 or on overflow).
+  - Up axis and tilt from the accelerometer, or a red "Accelerometer missing: <reason> (WHO_AM_I n, reset n)".
+  - **Start turn** → progress bar "N° of 360°" → **Done** by itself. The angle is measured round a least-squares circle
+    fit of the two horizontal axes (the accelerometer's up axis, else the axis that moves least), so a part turn is
+    not over-counted. Done needs ≥ 350° and both swings within 30 % of each other.
+  - Result in words: swing vs the expected 2 × 22.2 µT (Ljubljana horizontal field, WMM2025) → "scaling OK: the big |B|
+    is metal in the box" / "N× too big: scaling problem" / "unclear"; offset per axis; up-axis movement. **Copy result**.
+  - `compass` failure lines are errors in the log but no longer fill "Last error" (the block shows them).
+- POC Console only: board-card rows now wrap instead of pushing the page sideways at 412 px (as the Test Bench already did).
+- Tests: `pocconsoletest` 189/189 on index.html, 179/179 on POC_Console.html (new compass block, 22 checks). Other suites
+  as V2.5.0. Chromium 412 / 780 with a compass board: no sideways scroll, no page errors, numbers fit their tiles.
+
 ## Test Bench V2.5.0 + POC Console V1.6.0 — 2026-12-10 (signed firmware update over Bluetooth, firmware S13)
 - `firmware/`: signed S13-0.14.0 and S13-0.14.2 (YGC power fixes); `manifest.json` points at S13-0.14.2.
 - **Owner:** the Wi-Fi update must be more secure and easier. Boards on firmware S13-0.14.0 or newer now get
