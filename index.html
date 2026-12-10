@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0a0c0f">
-<title>SEN Test Bench V2.6.3</title>
+<title>SEN Test Bench V2.6.4</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="probe-icon-192.png">
 <link rel="apple-touch-icon" href="probe-icon-192.png">
@@ -136,6 +136,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 #tab-boards .cmp-pct{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
 #tab-boards .cmp-hint{font-size:12px;flex:1 1 160px}
 #tab-boards .cmp-res{font-size:13px;margin-top:6px;overflow-wrap:anywhere}
+#tab-boards .cmp-hdg{font-size:24px;font-weight:700;margin-top:6px;font-variant-numeric:tabular-nums}
 #tab-boards .kv{display:grid;grid-template-columns:76px minmax(0,1fr);gap:2px 8px;font-size:12px}
 #tab-boards .kv .k{color:var(--dim)}
 #tab-boards .kv .v{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
@@ -169,7 +170,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 </style>
 </head>
 <body>
-<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.6.3</span></h1>
+<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.6.4</span></h1>
 <div class="sub">Testing, debugging and troubleshooting for the SEN platform: BLE devices (former Probe) and SEN boards over USB / Bluetooth (former POC Console). Device profiles: Calypso Mini (wind), FX Pocket Pro (chrono, GATT), FX True Ballistic (radar, GATT), FX Pocket V2/D1 (chrono, broadcast), LabRadar LX (chrono), Element Titan / Helix and AEA BC1500 (rangefinders), Generic (anything else). Chrome on Android or desktop, HTTPS only.</div>
 <div class="strip" id="strip" aria-label="Devices"></div>
 
@@ -2027,7 +2028,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 <script>
 (() => {   // ===== Boards (former SEN POC Console V1.3.0), own scope =====
 'use strict';
-const VERSION = 'V2.6.3';   // Test Bench version (Boards = former POC Console V1.3.0)
+const VERSION = 'V2.6.4';   // Test Bench version (Boards = former POC Console V1.3.0)
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
 const DBG_CMD = '5e4e0202-0000-4000-8000-5e4e5e4e0000';   // S11 firmware: write a text command, e.g. 'ota'
@@ -2124,6 +2125,9 @@ function handleLine(src, text, t = now()) {
     b.boots++; b.lastBoot = { t, reset: obj.reset, charge: obj.charge }; b.role = obj.role; b.station = obj.station; b.fw = obj.fw;
   } else if (ev === 'compass' && src.boardId) {             // V2.6.0 (firmware S12+): what the compass chips answered
     board(src.boardId).compass = obj;
+  } else if (ev === 'compass_cal' && src.boardId) {       // S15-0.15.4: calibration stored / cleared
+    const b = board(src.boardId);
+    if (b.compass) b.compass.cal = !!obj.cal;
   } else if (ev === 'mag' && src.boardId) {                 // raw magnetometer (µT) + accelerometer (g), 2 Hz
     const b = board(src.boardId);
     b.mag = { t, ...obj };
@@ -2408,7 +2412,62 @@ function cmpCentre(pts, i, j) {
   const D = col(0) / d, E = col(1) / d;
   return [mx - D / 2, my - E / 2];
 }
-function cmpTurnStart(b) { b.turn = { on: true, done: false, pts: [], up: null, covered: 0, spans: [0, 0, 0] }; }
+// V2.6.4 / V1.7.4 (firmware S15-0.15.4): calibration from one level turn. Least-squares conic a·x² + b·xy + c·y² + d·x + e·y = 1
+// through the points of axes i, j → centre (hard iron) and W = R·√M (soft iron: the ellipse becomes a circle of the
+// same area, radius R). Same maths as the board's heading(): h = W·(p − centre). null when it is not an ellipse.
+function cmpFit(pts, i, j) {
+  if (pts.length < 8) return null;
+  const n = pts.length, mx = pts.reduce((s, p) => s + p[i], 0) / n, my = pts.reduce((s, p) => s + p[j], 0) / n;
+  const sc = Math.sqrt(pts.reduce((s, p) => s + (p[i] - mx) ** 2 + (p[j] - my) ** 2, 0) / n) || 1;
+  const N = [0, 1, 2, 3, 4].map(() => [0, 0, 0, 0, 0, 0]);
+  for (const p of pts) {
+    const x = (p[i] - mx) / sc, y = (p[j] - my) / sc, r = [x * x, x * y, y * y, x, y];
+    for (let a = 0; a < 5; a++) { for (let b = 0; b < 5; b++) N[a][b] += r[a] * r[b]; N[a][5] += r[a]; }
+  }
+  for (let c = 0; c < 5; c++) {                     // Gauss-Jordan with partial pivoting
+    let pv = c;
+    for (let r = c + 1; r < 5; r++) if (Math.abs(N[r][c]) > Math.abs(N[pv][c])) pv = r;
+    if (!(Math.abs(N[pv][c]) > 1e-9)) return null;
+    [N[c], N[pv]] = [N[pv], N[c]];
+    for (let r = 0; r < 5; r++) if (r !== c) { const f = N[r][c] / N[c][c]; for (let k = c; k < 6; k++) N[r][k] -= f * N[c][k]; }
+  }
+  const [a, b, c, d, e] = N.map((row, k) => row[5] / row[k]);
+  const det = a * c - b * b / 4;
+  if (!(a > 0 && det > 0)) return null;
+  const x0 = (-d * c + e * b / 2) / (2 * det), y0 = (-e * a + d * b / 2) / (2 * det);   // 2A·p = −(d, e)
+  const k = 1 + a * x0 * x0 + b * x0 * y0 + c * y0 * y0;
+  if (!(k > 0)) return null;
+  const m11 = a / k, m12 = b / 2 / k, m22 = c / k, s = Math.sqrt(m11 * m22 - m12 * m12), tt = Math.sqrt(m11 + m22 + 2 * s);
+  const R = 1 / Math.sqrt(s), w = [(m11 + s) / tt * R, m12 / tt * R, (m22 + s) / tt * R];
+  const cx = mx + x0 * sc, cy = my + y0 * sc;
+  const rad = pts.map(p => { const u = p[i] - cx, v = p[j] - cy; return Math.hypot(w[0] * u + w[1] * v, w[1] * u + w[2] * v); });
+  const mean = rad.reduce((x, y) => x + y, 0) / n, sd = Math.sqrt(rad.reduce((x, y) => x + (y - mean) ** 2, 0) / n);
+  return { c: [cx, cy], w, R: mean, pct: sd / mean * 100 };
+}
+function cmpCalCmd(tr) {                           // "cal A B S cx cy w11 w12 w22" for the board, from a finished turn
+  const [i, j] = tr.axes, f = tr.fit;
+  return 'cal ' + i + ' ' + j + ' ' + (tr.dir > 0 ? -1 : 1) + ' ' + f.c.map(v => v.toFixed(2)).join(' ') + ' ' + f.w.map(v => v.toFixed(4)).join(' ');
+}
+async function cmpSaveCal(b, src) {                // paired update link only (the board ignores it otherwise)
+  const ctrl = src.ota.ctrl, dec = new TextDecoder();
+  let reply = '';
+  const onNote = ev => { const v = ev.target.value, s = dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)); if (s.startsWith('cal ')) reply = s; };
+  b.calSave = { state: 'send' }; render();
+  ctrl.addEventListener('characteristicvaluechanged', onNote);
+  try {
+    await ctrl.startNotifications();
+    try { await ctrl.writeValueWithResponse(new TextEncoder().encode(cmpCalCmd(b.turn))); }
+    catch (e) {
+      throw new Error(/auth|encrypt|pair|secur/i.test(e.message)
+        ? 'not paired: type the 6-digit code from the board\'s screen when the computer asks (' + e.message + ')' : e.message);
+    }
+    for (const t0 = Date.now(); !reply; await new Promise(r => setTimeout(r, 50))) if (Date.now() - t0 > 5000) throw new Error('board did not answer');
+    if (reply !== 'cal ok') throw new Error('board refused: ' + reply.slice(8));
+    b.calSave = { state: 'ok' };
+  } catch (e) { b.calSave = { state: 'err', msg: e.message }; }
+  finally { ctrl.removeEventListener('characteristicvaluechanged', onNote); render(); }
+}
+function cmpTurnStart(b) { b.calSave = null; b.turn = { on: true, done: false, pts: [], up: null, covered: 0, spans: [0, 0, 0] }; }
 function cmpTurnPush(b, m, a) {
   const tr = b.turn;
   if (!tr || !tr.on || !Array.isArray(m)) return;
@@ -2432,8 +2491,9 @@ function cmpTurnPush(b, m, a) {
     prev = ang;
   }
   tr.covered = Math.min(360, (hi - lo) * 180 / Math.PI);
+  tr.dir = cum;                                     // > 0: field turned from axis i towards j
   const si = tr.spans[i], sj = tr.spans[j];
-  if (tr.covered >= 350 && Math.min(si, sj) / Math.max(si, sj) >= 0.7) { tr.on = false; tr.done = true; }
+  if (tr.covered >= 350 && Math.min(si, sj) / Math.max(si, sj) >= 0.7) { tr.on = false; tr.done = true; tr.fit = cmpFit(tr.pts, i, j); }
 }
 function cmpResult(tr) {              // plain-text lines for the finished turn
   const [i, j, k] = tr.axes;
@@ -2446,6 +2506,8 @@ function cmpResult(tr) {              // plain-text lines for the finished turn
     'Swing ' + AX[i] + ' ' + tr.spans[i].toFixed(1) + ' µT, ' + AX[j] + ' ' + tr.spans[j].toFixed(1) + ' µT (expect ≈ ' + (2 * CMP_H_UT).toFixed(0) + ') → ' + verdict,
     'Offset from the box: ' + AX.map((a, n) => a + ' ' + fmtSigned(mid[n])).join(' · ') + ' µT',
     'Up axis ' + AX[k] + ' moved ' + tr.spans[k].toFixed(1) + ' µT during the turn' + (tr.spans[k] > 8 ? ' (box tilted while turning)' : ''),
+    tr.fit ? 'Calibration: circle of ' + tr.fit.R.toFixed(1) + ' µT after the fit, round within ±' + tr.fit.pct.toFixed(1) + ' %' + (tr.fit.pct > 5 ? ' (rough: turn again, slower and level)' : '')
+      : 'Calibration: no ellipse fits these points (turn again)',
   ];
 }
 function cmpPanel(b, t) {             // the whole compass block for a board card, or null when the board sends none
@@ -2460,6 +2522,8 @@ function cmpPanel(b, t) {             // the whole compass block for a board car
   const bv = has ? Number(m.b) : NaN;
   tiles.append(tile('|B| µT', has ? bv.toFixed(0) : '—', !has ? '' : m.ovf || bv > 120 ? 'bad' : bv > 65 || bv < 25 ? 'warn' : 'ok'));
   box.append(tiles);
+  if (m && m.h != null) box.append(el('div', 'cmp-hdg', 'Heading ' + Math.round(Number(m.h)) % 360 + '° magnetic'));
+  else if (c && c.cal === false && has) box.append(el('div', 'cmp-line dim', 'Not calibrated yet: level the box, Start turn (clockwise), Save to board'));
   if (m && m.ovf) box.append(el('div', 'cmp-line bad', 'Magnetometer OVERFLOW: a magnet or steel right next to the board'));
   if (c && !c.mag) box.append(el('div', 'cmp-line bad', 'Magnetometer missing: ' + c.magErr));
   const u = m ? cmpUp(m.a) : null;
@@ -2478,7 +2542,7 @@ function cmpPanel(b, t) {             // the whole compass block for a board car
     fill.style.width = pct + '%';
     bar.append(fill);
     row.append(bar, el('div', 'cmp-pct' + (tr.done ? ' ok' : ''), tr.done ? 'Done' : Math.round(tr.covered) + '° of 360°'));
-  } else row.append(el('div', 'cmp-hint dim', 'Press, then turn the station slowly once round (about 30 s)'));
+  } else row.append(el('div', 'cmp-hint dim', 'Press, then turn the station slowly once round, clockwise seen from above, kept level (about 30 s)'));
   box.append(row);
   if (tr && tr.on && !tr.covered) box.append(el('div', 'cmp-line dim', 'Turn slowly, keep it level…'));
   if (tr && tr.done) {
@@ -2490,6 +2554,18 @@ function cmpPanel(b, t) {             // the whole compass block for a board car
       if (navigator.clipboard) navigator.clipboard.writeText(text);
     });
     box.append(cp);
+    const src = S.sources.find(s => s.connected && s.ota && s.boardId === b.id), fw = fwParts(b.fw || '');
+    const fwOk = fw.length && (fw[1] > 0 || fw[2] > 15 || (fw[2] === 15 && fw[3] >= 4));   // S15-0.15.4+
+    const cs = b.calSave;
+    if (tr.fit && src && fwOk && !(cs && cs.state === 'send')) {
+      const sv = el('button', 'cmp-btn', cs && cs.state === 'ok' ? 'Save again' : 'Save to board');
+      sv.addEventListener('pointerdown', () => cmpSaveCal(b, src));
+      box.append(sv);
+    }
+    if (cs) box.append(el('div', 'cmp-line' + (cs.state === 'err' ? ' bad' : cs.state === 'ok' ? ' ok' : ' dim'),
+      cs.state === 'send' ? 'Saving…' : cs.state === 'ok' ? 'Saved: the board now shows its heading' : 'Not saved: ' + cs.msg));
+    else if (tr.fit && !src) box.append(el('div', 'cmp-line dim', 'Connect this board over Bluetooth to save the calibration'));
+    else if (tr.fit && !fwOk) box.append(el('div', 'cmp-line dim', 'Saving needs firmware S15-0.15.4 or newer'));
   }
   return box;
 }

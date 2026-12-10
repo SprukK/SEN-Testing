@@ -2,6 +2,21 @@
 
 `index.html` is always the current app; each version is kept alongside it for rollback.
 
+## Test Bench V2.6.4 + POC Console V1.7.4 — 2026-12-10 (compass step 2: calibration from one level turn, firmware S15-0.15.4)
+- `firmware/`: signed S15-0.15.4; `manifest.json` points at it.
+- Owner ruling: the accelerometer is skipped for now; the box is levelled with a bubble level (1° off ≈ 2° heading).
+- After a full **clockwise, level** turn the page fits the oval (least-squares conic): centre = hard iron, and a 2×2
+  matrix that makes it a circle of the same area = soft iron. The result says the circle's radius and how round it is.
+- **Save to board** sends `cal A B S cx cy w11 w12 w22` on the paired update link (the board ignores it unpaired; the
+  page says to type the code from the board's screen). Shown only for S15-0.15.4+ boards connected over Bluetooth.
+- The board stores it in flash and adds the magnetic heading (`"h"`) to its mag lines; the compass block shows
+  **Heading N° magnetic** big. Uncalibrated boards get a line saying how to calibrate. Heading = where chip axis A
+  points; the case-to-N-mark offset is step 4.
+- Tests: `pocconsoletest` 207/207 on index.html, 197/197 on POC_Console.html (fit of a 25°-tilted 38/26 µT oval:
+  centre to 0.01 µT, the board's formula on the sent numbers follows the turn within 0.1°; refused, unpaired, old
+  firmware). Firmware host test: parse / store / reload / clear and heading exact all round; the page's own command
+  through the firmware code: 0.003°.
+
 ## Firmware S15-0.15.3 — 2026-12-10 (no app change; Test Bench stays V2.6.3)
 - `firmware/`: signed S15-0.15.3; `manifest.json` points at it. The accelerometer's "tried …" line adds `off:xx` (data
   line read with the accelerometer deselected: same byte as the attempts = something else drives it) and `lg:rr/ii`

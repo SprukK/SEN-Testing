@@ -596,6 +596,57 @@ chk('no Web Serial / Bluetooth: buttons off, reason shown',b2.d.getElementById(P
  chk('no page errors (compass part)',t.w.errs.length===0,t.w.errs.join(' | '));
 }
 
+// ---- POC Console V1.7.4 / Test Bench V2.6.4 (firmware S15-0.15.4): calibration from one level turn ----
+{
+ const OTA_SVC='5e4e0300-0000-4000-8000-5e4e5e4e0000',OTA_CTRL='5e4e0301-0000-4000-8000-5e4e5e4e0000';
+ const t=mkDom(true);await sleep(50);
+ const tc=id=>t.d.getElementById(P+id);
+ const cmpBox=()=>{const c=[...t.d.querySelectorAll('#boards .card')].find(c=>c.textContent.includes('F009'));return c&&c.querySelector('.cmp');};
+ const btn=txt=>cmpBox()&&[...cmpBox().querySelectorAll('button')].find(b=>b.textContent===txt);
+ // board model (bleota.cpp + compassSetCal): "cal …" only on a paired link, answers "cal ok" / "cal err <why>"
+ const r=mkBt('SEN-POC-F009'),m={paired:true,cmds:[],answer:'cal ok'};
+ const ctrl={uuid:OTA_CTRL,ls:[],addEventListener(k,f){if(k==='characteristicvaluechanged')this.ls.push(f)},removeEventListener(k,f){this.ls=this.ls.filter(x=>x!==f)},
+  async startNotifications(){},async writeValueWithResponse(v){const c=new TextDecoder().decode(v);m.cmds.push(c);
+   if(!m.paired)throw new Error('GATT Error: Insufficient Authentication.');
+   if(c.startsWith('cal ')){const dv=new DataView(enc.encode(m.answer).buffer);setTimeout(()=>ctrl.ls.forEach(f=>f({target:{value:dv}})),0);}}};
+ const conn=r.gatt.connect.bind(r.gatt);
+ r.gatt.connect=async()=>{const g=await conn();return{getPrimaryService:async u=>{if(u===OTA_SVC)return{uuid:u,getCharacteristic:async c=>c===OTA_CTRL?ctrl:{uuid:c}};
+  const s=await g.getPrimaryService(u);return{uuid:s.uuid,getCharacteristic:async c=>c===DBG_CMD?{uuid:DBG_CMD,async writeValueWithResponse(){}}:s.getCharacteristic(c)};}};};
+ t.bts.push(r);click(tc('btnBt'));await sleep(30);
+ r.send('{"ev":"status","fw":"S15-0.15.4","slot":"kept","id":"F009","role":"Remote","station":2,"up":5,"heap":100000,"ble":1}\n');
+ r.send('{"ev":"compass","mag":true,"magId":144,"magErr":"","acc":false,"accId":160,"accRst":-1,"accErr":"unexpected WHO_AM_I","accProbe":"","cal":false}\n');
+ r.send('{"ev":"mag","m":[83.7,-143.7,-97.3],"b":190,"a":null,"n":5,"ovf":0,"err":0}\n');t.w.__poc.render();
+ chk('not calibrated: says how (level, clockwise turn, Save to board)',/Not calibrated yet: level the box, Start turn \(clockwise\), Save to board/.test(cmpBox().textContent),cmpBox().textContent);
+ // box steel: rotated, offset ellipse (semi-axes 38 / 26 µT, tilted 25°), board turned clockwise = field turns from Y to Z
+ const C=[-143.7,-97.3],A1=38,A2=26,ROT=25*Math.PI/180;
+ const field=H=>{const r=H*Math.PI/180,u=A1*Math.cos(r),v=A2*Math.sin(r);return[83.7,C[0]+u*Math.cos(ROT)-v*Math.sin(ROT),C[1]+u*Math.sin(ROT)+v*Math.cos(ROT)];};
+ btn('Start turn').dispatchEvent(new t.w.Event('pointerdown'));
+ for(let H=0;H<=380;H+=8)r.send(JSON.stringify({ev:'mag',m:field(H),b:190,a:null,n:5,ovf:0,err:0})+'\n');t.w.__poc.render();
+ const tr=t.w.__poc.S.boards.get('F009').turn;
+ chk('fit: centre found to 0.01 µT',tr.fit&&Math.abs(tr.fit.c[0]-C[0])<0.01&&Math.abs(tr.fit.c[1]-C[1])<0.01,JSON.stringify(tr.fit));
+ chk('fit: radius = geometric mean of the semi-axes, perfectly round after W',Math.abs(tr.fit.R-Math.sqrt(A1*A2))<0.01&&tr.fit.pct<0.01,tr.fit.R+' '+tr.fit.pct);
+ chk('result line: circle radius and roundness',/Calibration: circle of 31\.4 µT after the fit, round within ±0\.0 %/.test(cmpBox().textContent),cmpBox().textContent);
+ // the board's heading() (compass.cpp) applied to the command the page sends gives the turn angle back all round
+ btn('Save to board').dispatchEvent(new t.w.Event('pointerdown'));for(let i=0;i<100&&!/Saved/.test(cmpBox().textContent);i++){await sleep(10);t.w.__poc.render();}
+ const cmd=m.cmds[m.cmds.length-1],f=cmd.split(' ').slice(1).map(Number);
+ chk('Save to board: one "cal A B S cx cy w11 w12 w22" on the paired update link',/^cal 1 2 -1 -143\.70 -97\.30 [\d.-]+ [\d.-]+ [\d.-]+$/.test(cmd),cmd);
+ const fwHeading=mm=>{const[a,b,S,cx,cy,w11,w12,w22]=f,u=mm[a]-cx,v=mm[b]-cy,x=w11*u+w12*v,y=w12*u+w22*v;let h=-S*Math.atan2(y,x)*180/Math.PI;return h<0?h+360:h;};
+ let h0=fwHeading(field(0)),maxe=0;for(let H=0;H<360;H+=5){const e=Math.abs(((fwHeading(field(H))-h0-H)%360+540)%360-180);maxe=Math.max(maxe,e);}
+ chk('board formula on the sent numbers: heading follows the clockwise turn within 0.1° (ellipse + tilt of 25° removed)',maxe<0.1,maxe.toFixed(4));
+ chk('saved: green line',/Saved: the board now shows its heading/.test(cmpBox().textContent)&&!!btn('Save again'));
+ r.send('{"ev":"compass_cal","cal":true}\n');r.send('{"ev":"mag","m":[83.7,-105.7,-97.3],"b":190,"a":null,"n":5,"ovf":0,"err":0,"h":359.6}\n');t.w.__poc.render();
+ chk('heading from the board: big line, whole degrees, 360 → 0',/Heading 0° magnetic/.test(cmpBox().textContent)&&!!cmpBox().querySelector('.cmp-hdg'),cmpBox().textContent);
+ chk('calibrated board: no "not calibrated" line',!/Not calibrated/.test(cmpBox().textContent));
+ m.answer='cal err values';btn('Save again').dispatchEvent(new t.w.Event('pointerdown'));for(let i=0;i<100&&!/Not saved/.test(cmpBox().textContent);i++){await sleep(10);t.w.__poc.render();}
+ chk('board refuses: reason shown',/Not saved: board refused: values/.test(cmpBox().textContent),cmpBox().textContent);
+ m.paired=false;btn('Save to board').dispatchEvent(new t.w.Event('pointerdown'));for(let i=0;i<100&&!/not paired/.test(cmpBox().textContent);i++){await sleep(10);t.w.__poc.render();}
+ chk('unpaired: tells to type the code from the board',/Not saved: not paired: type the 6-digit code/.test(cmpBox().textContent),cmpBox().textContent);
+ r.send('{"ev":"status","fw":"S15-0.15.3","slot":"kept","id":"F009","role":"Remote","station":2,"up":5,"heap":100000,"ble":1}\n');
+ btn('Turn again').dispatchEvent(new t.w.Event('pointerdown'));for(let H=0;H<=380;H+=8)r.send(JSON.stringify({ev:'mag',m:field(H),b:190,a:null,n:5,ovf:0,err:0})+'\n');t.w.__poc.render();
+ chk('older firmware: no Save button, says what it needs',!btn('Save to board')&&/Saving needs firmware S15-0.15.4/.test(cmpBox().textContent));
+ chk('no page errors (calibration part)',t.w.errs.length===0,t.w.errs.join(' | '));
+}
+
 console.log('\nPASS '+pass+' / FAIL '+fail);
 process.exit(fail?1:0);
 })().catch(e=>{console.error(e);process.exit(1);});
