@@ -2,6 +2,17 @@
 
 `index.html` is always the current app; each version is kept alongside it for rollback.
 
+## Test Bench V2.6.5 + POC Console V1.7.5 — 2026-12-11 (accelerometer works: digital level, firmware S15-0.15.5)
+- The QMI8658 answered 0x3E through the ESP32's SPI peripheral on all three boards (LilyGO's own example too). Read by
+  hand-driven SPI it answers 05 / 7C and gives a working accelerometer; firmware S15-0.15.5 reads it that way and adds
+  `"tilt":[x,y,z]` (each chip axis above the horizontal, degrees) to its mag lines.
+- Compass block: the "Up = … · tilt …" line adds **level** for the two horizontal axes (signed, + end up = +), so the
+  box can be shimmed until both read 0.0 instead of using a bubble level.
+- The page's own receive time now wins over any `t` field in a mag line.
+- Tests: `pocconsoletest` 209/209 on index.html, 199/199 on POC_Console.html (level against asin by hand; the owner's
+  first real reading in the 0.15.5 format stays live). Chromium 412 / 780: no sideways scroll, no errors.
+- `firmware/`: signed S15-0.15.5; `manifest.json` points at it.
+
 ## Test Bench V2.6.4 + POC Console V1.7.4 — 2026-12-10 (compass step 2: calibration from one level turn, firmware S15-0.15.4)
 - `firmware/`: signed S15-0.15.4; `manifest.json` points at it.
 - Owner ruling: the accelerometer is skipped for now; the box is levelled with a bubble level (1° off ≈ 2° heading).

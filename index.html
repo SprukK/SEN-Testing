@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0a0c0f">
-<title>SEN Test Bench V2.6.4</title>
+<title>SEN Test Bench V2.6.5</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="probe-icon-192.png">
 <link rel="apple-touch-icon" href="probe-icon-192.png">
@@ -170,7 +170,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 </style>
 </head>
 <body>
-<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.6.4</span></h1>
+<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.6.5</span></h1>
 <div class="sub">Testing, debugging and troubleshooting for the SEN platform: BLE devices (former Probe) and SEN boards over USB / Bluetooth (former POC Console). Device profiles: Calypso Mini (wind), FX Pocket Pro (chrono, GATT), FX True Ballistic (radar, GATT), FX Pocket V2/D1 (chrono, broadcast), LabRadar LX (chrono), Element Titan / Helix and AEA BC1500 (rangefinders), Generic (anything else). Chrome on Android or desktop, HTTPS only.</div>
 <div class="strip" id="strip" aria-label="Devices"></div>
 
@@ -2028,7 +2028,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 <script>
 (() => {   // ===== Boards (former SEN POC Console V1.3.0), own scope =====
 'use strict';
-const VERSION = 'V2.6.4';   // Test Bench version (Boards = former POC Console V1.3.0)
+const VERSION = 'V2.6.5';   // Test Bench version (Boards = former POC Console V1.3.0)
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
 const DBG_CMD = '5e4e0202-0000-4000-8000-5e4e5e4e0000';   // S11 firmware: write a text command, e.g. 'ota'
@@ -2130,7 +2130,7 @@ function handleLine(src, text, t = now()) {
     if (b.compass) b.compass.cal = !!obj.cal;
   } else if (ev === 'mag' && src.boardId) {                 // raw magnetometer (µT) + accelerometer (g), 2 Hz
     const b = board(src.boardId);
-    b.mag = { t, ...obj };
+    b.mag = { ...obj, t };                                 // V2.6.5: page time wins over any "t" in the line
     cmpTurnPush(b, obj.m, obj.a);
   } else if (ev === 'wu' && src.boardId) {
     board(src.boardId).lastWu = { t, inst: Number(obj.inst), dir: Number(obj.dir) };
@@ -2392,7 +2392,10 @@ function cmpUp(a) {                   // {k, sign, off°} from an accelerometer 
   const g = Math.hypot(...a);
   if (!(g > 0.5)) return null;
   const abs = a.map(Math.abs), k = abs.indexOf(Math.max(...abs));
-  return { k, sign: a[k] > 0 ? '+' : '−', off: Math.acos(Math.min(1, abs[k] / g)) * 180 / Math.PI };
+  // V2.6.5 / V1.7.5 (firmware S15-0.15.5, accelerometer works): digital level = how far each horizontal axis is
+  // tilted (its + end up = +), so the box can be shimmed until both read 0.0.
+  const lvl = [0, 1, 2].filter(n => n !== k).map(n => AX[n] + ' ' + fmtSigned(Math.asin(a[n] / g) * 180 / Math.PI) + '°').join(' · ');
+  return { k, sign: a[k] > 0 ? '+' : '−', off: Math.acos(Math.min(1, abs[k] / g)) * 180 / Math.PI, lvl };
 }
 // Centre of the circle through the points in axes i, j (algebraic least-squares fit: x² + y² + Dx + Ey + F = 0),
 // so a part turn is measured round the true centre, not the middle of the arc's box. null when not solvable.
@@ -2527,7 +2530,7 @@ function cmpPanel(b, t) {             // the whole compass block for a board car
   if (m && m.ovf) box.append(el('div', 'cmp-line bad', 'Magnetometer OVERFLOW: a magnet or steel right next to the board'));
   if (c && !c.mag) box.append(el('div', 'cmp-line bad', 'Magnetometer missing: ' + c.magErr));
   const u = m ? cmpUp(m.a) : null;
-  if (u) box.append(el('div', 'cmp-line' + (u.off > 3 ? ' warn' : ''), 'Up = ' + u.sign + AX[u.k] + ' · tilt ' + u.off.toFixed(1) + '°'));
+  if (u) box.append(el('div', 'cmp-line' + (u.off > 3 ? ' warn' : ''), 'Up = ' + u.sign + AX[u.k] + ' · tilt ' + u.off.toFixed(1) + '° · level ' + u.lvl));
   else if (c && !c.acc) box.append(el('div', 'cmp-line bad', 'Accelerometer missing: ' + c.accErr + (c.accId != null ? ' (WHO_AM_I ' + c.accId + (c.accRst != null ? ', reset ' + c.accRst : '') + ')' : '') + (c.accProbe ? ' · tried ' + c.accProbe : '')));
   else if (m) box.append(el('div', 'cmp-line dim', 'Accelerometer: no reading'));
   const tr = b.turn;

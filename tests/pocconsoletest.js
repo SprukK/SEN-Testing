@@ -554,6 +554,12 @@ chk('no Web Serial / Bluetooth: buttons off, reason shown',b2.d.getElementById(P
    return JSON.stringify({ev:'mag',m:m.map(x=>+x.toFixed(2)),b:+Math.hypot(...m).toFixed(2),a:acc?[0.01,-0.999,0.02]:null,n:5,ovf:0,err:0});};
  a.send(sample(0)+'\n');t.w.__poc.render();
  chk('Up axis and tilt from the accelerometer',/Up = −Y · tilt 1\.3°/.test(cmpBox().textContent),cmpBox().textContent);
+ // V2.6.5 / V1.7.5 (firmware S15-0.15.5): digital level per horizontal axis, independent: asin(0.01/0.99925) = 0.57°, asin(0.02/0.99925) = 1.15°
+ chk('digital level: each horizontal axis, signed',/level X \+0\.6° · Z \+1\.1°/.test(cmpBox().textContent),cmpBox().textContent);
+ // owner's first real accelerometer reading (2026-12-11, bit-banged SPI) in the S15-0.15.5 format with "tilt"; the line stays live
+ a.send('{"ev":"mag","m":[84.28,-171.87,-123.03],"b":227.55,"a":[0.865,-0.074,-0.447],"tilt":[62.3,-4.3,-27.2],"n":5,"ovf":0,"err":0}\n');t.w.__poc.render();
+ chk('S15-0.15.5 line with tilt: tiles live, up +X, level Y −4.3° · Z −27.2°',tiles()[0]==='X µT84'&&/Up = \+X · tilt 27\.6° · level Y −4\.3° · Z −27\.2°/.test(cmpBox().textContent),cmpBox().textContent);
+ a.send(sample(0)+'\n');t.w.__poc.render();
  btn('Start turn').dispatchEvent(new t.w.Event('pointerdown'));t.w.__poc.render();
  chk('Start turn: Stop button + progress row',!!btn('Stop')&&/0° of 360°/.test(cmpBox().textContent));
  for(let d=0;d<=180;d+=15)a.send(sample(d)+'\n');t.w.__poc.render();
