@@ -2,6 +2,13 @@
 
 `index.html` is always the current app; each version is kept alongside it for rollback.
 
+## Firmware S15-0.15.8 — 2026-12-12 (no app change; Test Bench stays V2.6.5)
+- `firmware/`: signed S15-0.15.8; `manifest.json` points at it.
+- Root cause of the "WHO_AM_I 0x3E" accelerometer: the QMI8658 **soft reset** (0x60 = 0xB0) locks the chip into a wrong
+  mode until power is fully removed (every firmware since 0.15.2, and LilyGO's own library, reset it first). 0.15.8 never
+  resets it: only CTRL2 / CTRL7 are written, data read one register at a time. Boards already locked need one full
+  power-off (hold PWR until "Powering off", then PWR on). Confirmed on the Hub (68FE) and F009.
+
 ## Test Bench V2.6.5 + POC Console V1.7.5 — 2026-12-11 (accelerometer works: digital level, firmware S15-0.15.5)
 - The QMI8658 answered 0x3E through the ESP32's SPI peripheral on all three boards (LilyGO's own example too). Read by
   hand-driven SPI it answers 05 / 7C and gives a working accelerometer; firmware S15-0.15.5 reads it that way and adds
