@@ -2,6 +2,17 @@
 
 `index.html` is always the current app; each version is kept alongside it for rollback.
 
+## Test Bench V2.6.6 + POC Console V1.7.6 — 2026-12-12 (tilt-compensated heading, firmware S15-0.15.9)
+- `firmware/`: signed S15-0.15.9; `manifest.json` points at it.
+- Save to board adds a 9th value **cz** (offset of the up axis) when the accelerometer gave the up direction during the
+  turn: mean reading of the up axis minus the local vertical field, scaled like the fitted circle (R · tan 62.75°).
+  Firmware 0.15.4–0.15.8 ignore it; 0.15.9 uses it with the accelerometer to tilt-compensate the heading.
+- Compass block: "Tilt-compensated" under the heading when the board says so (`"tc":1`); a 0.15.9 board still on a
+  level-only calibration gets "Level only: turn + Save once more".
+- Tests: `pocconsoletest` 212/212 (202/202 on POC_Console.html): cz against an independent calculation, both lines.
+  Simulation (page fit + the firmware's own heading code, steel-box offsets and soft iron): heading error 0.00° at 15°
+  tilt vs 32° with the level formula; 0.11° when the vertical scale is 10 % off; board upside down too.
+
 ## Firmware S15-0.15.8 — 2026-12-12 (no app change; Test Bench stays V2.6.5)
 - `firmware/`: signed S15-0.15.8; `manifest.json` points at it.
 - Root cause of the "WHO_AM_I 0x3E" accelerometer: the QMI8658 **soft reset** (0x60 = 0xB0) locks the chip into a wrong

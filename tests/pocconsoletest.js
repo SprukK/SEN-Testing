@@ -650,6 +650,17 @@ chk('no Web Serial / Bluetooth: buttons off, reason shown',b2.d.getElementById(P
  r.send('{"ev":"status","fw":"S15-0.15.3","slot":"kept","id":"F009","role":"Remote","station":2,"up":5,"heap":100000,"ble":1}\n');
  btn('Turn again').dispatchEvent(new t.w.Event('pointerdown'));for(let H=0;H<=380;H+=8)r.send(JSON.stringify({ev:'mag',m:field(H),b:190,a:null,n:5,ovf:0,err:0})+'\n');t.w.__poc.render();
  chk('older firmware: no Save button, says what it needs',!btn('Save to board')&&/Saving needs firmware S15-0.15.4/.test(cmpBox().textContent));
+ // V2.6.6 / V1.7.6 (firmware S15-0.15.9): with the accelerometer (up = +X) the command gets cz = mean X + R·tan(62.75°)
+ r.send('{"ev":"status","fw":"S15-0.15.9","slot":"kept","id":"F009","role":"Remote","station":2,"up":5,"heap":100000,"ble":1}\n');
+ m.paired=true;m.answer='cal ok';
+ btn('Turn again').dispatchEvent(new t.w.Event('pointerdown'));for(let H=0;H<=380;H+=8)r.send(JSON.stringify({ev:'mag',m:field(H),b:190,a:[0.999,0.01,-0.02],n:5,ovf:0,err:0})+'\n');t.w.__poc.render();
+ btn('Save to board').dispatchEvent(new t.w.Event('pointerdown'));for(let i=0;i<100&&!/Saved/.test(cmpBox().textContent);i++){await sleep(10);t.w.__poc.render();}
+ const cmd9=m.cmds[m.cmds.length-1],cz9=Number(cmd9.split(' ')[9]),czExp=83.7+Math.sqrt(A1*A2)*Math.tan(62.75*Math.PI/180);
+ chk('tilt compensation: 9th value cz = vertical mean + R·tan(dip) (up axis + end up)',cmd9.split(' ').length===10&&Math.abs(cz9-czExp)<0.02,cmd9+' expect '+czExp.toFixed(2));
+ r.send('{"ev":"mag","m":[83.7,-105.7,-97.3],"b":190,"a":[0.999,0.01,-0.02],"n":5,"ovf":0,"err":0,"h":12.4}\n');t.w.__poc.render();
+ chk('0.15.9 board with an old (level) calibration: says to turn + Save once more',/Level only: turn \+ Save once more/.test(cmpBox().textContent),cmpBox().textContent);
+ r.send('{"ev":"mag","m":[83.7,-105.7,-97.3],"b":190,"a":[0.999,0.01,-0.02],"n":5,"ovf":0,"err":0,"h":12.4,"tc":1}\n');t.w.__poc.render();
+ chk('tilt-compensated heading: says so',/Heading 12° magnetic/.test(cmpBox().textContent)&&/Tilt-compensated/.test(cmpBox().textContent)&&!/Level only/.test(cmpBox().textContent),cmpBox().textContent);
  chk('no page errors (calibration part)',t.w.errs.length===0,t.w.errs.join(' | '));
 }
 

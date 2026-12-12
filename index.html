@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0a0c0f">
-<title>SEN Test Bench V2.6.5</title>
+<title>SEN Test Bench V2.6.6</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="probe-icon-192.png">
 <link rel="apple-touch-icon" href="probe-icon-192.png">
@@ -170,7 +170,7 @@ pre.dump{font-size:10px;white-space:pre-wrap;word-break:break-all;color:var(--te
 </style>
 </head>
 <body>
-<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.6.5</span></h1>
+<h1>SEN · Test Bench <span style="font-size:11px;color:var(--text3)">V2.6.6</span></h1>
 <div class="sub">Testing, debugging and troubleshooting for the SEN platform: BLE devices (former Probe) and SEN boards over USB / Bluetooth (former POC Console). Device profiles: Calypso Mini (wind), FX Pocket Pro (chrono, GATT), FX True Ballistic (radar, GATT), FX Pocket V2/D1 (chrono, broadcast), LabRadar LX (chrono), Element Titan / Helix and AEA BC1500 (rangefinders), Generic (anything else). Chrome on Android or desktop, HTTPS only.</div>
 <div class="strip" id="strip" aria-label="Devices"></div>
 
@@ -2028,7 +2028,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 <script>
 (() => {   // ===== Boards (former SEN POC Console V1.3.0), own scope =====
 'use strict';
-const VERSION = 'V2.6.5';   // Test Bench version (Boards = former POC Console V1.3.0)
+const VERSION = 'V2.6.6';   // Test Bench version (Boards = former POC Console V1.3.0)
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
 const DBG_CMD = '5e4e0202-0000-4000-8000-5e4e5e4e0000';   // S11 firmware: write a text command, e.g. 'ota'
@@ -2447,9 +2447,18 @@ function cmpFit(pts, i, j) {
   const mean = rad.reduce((x, y) => x + y, 0) / n, sd = Math.sqrt(rad.reduce((x, y) => x + (y - mean) ** 2, 0) / n);
   return { c: [cx, cy], w, R: mean, pct: sd / mean * 100 };
 }
-function cmpCalCmd(tr) {                           // "cal A B S cx cy w11 w12 w22" for the board, from a finished turn
-  const [i, j] = tr.axes, f = tr.fit;
-  return 'cal ' + i + ' ' + j + ' ' + (tr.dir > 0 ? -1 : 1) + ' ' + f.c.map(v => v.toFixed(2)).join(' ') + ' ' + f.w.map(v => v.toFixed(4)).join(' ');
+// V2.6.6 / V1.7.6 (firmware S15-0.15.9): 9th value cz = offset of the up axis k, when the accelerometer gave the up
+// direction during the turn: mean reading of k minus the local vertical field, scaled like the fitted circle
+// (R · tan(dip); Earth's field points down, so an up-pointing + end reads −). Older firmware ignores the 9th value.
+const CMP_DIP = 62.75;                // inclination, Ljubljana (WMM2025, 2026.9)
+function cmpCalCmd(tr) {                           // "cal A B S cx cy w11 w12 w22 [cz]" for the board, from a finished turn
+  const [i, j, k] = tr.axes, f = tr.fit;
+  let cmd = 'cal ' + i + ' ' + j + ' ' + (tr.dir > 0 ? -1 : 1) + ' ' + f.c.map(v => v.toFixed(2)).join(' ') + ' ' + f.w.map(v => v.toFixed(4)).join(' ');
+  if (tr.upPos != null && tr.up === k) {
+    const mk = tr.pts.reduce((s, p) => s + p[k], 0) / tr.pts.length, zv = f.R * Math.tan(CMP_DIP * Math.PI / 180);
+    cmd += ' ' + (mk + (tr.upPos ? zv : -zv)).toFixed(2);
+  }
+  return cmd;
 }
 async function cmpSaveCal(b, src) {                // paired update link only (the board ignores it otherwise)
   const ctrl = src.ota.ctrl, dec = new TextDecoder();
@@ -2477,7 +2486,7 @@ function cmpTurnPush(b, m, a) {
   tr.pts.push(m.slice(0, 3));
   if (tr.pts.length > 600) tr.pts.shift();             // 5 min at 2 Hz is plenty for one turn
   const u = cmpUp(a);
-  if (u) tr.up = u.k;
+  if (u) { tr.up = u.k; tr.upPos = a[u.k] > 0; }      // upPos: + end of the up axis points up
   const min = [0, 1, 2].map(i => Math.min(...tr.pts.map(p => p[i]))), max = [0, 1, 2].map(i => Math.max(...tr.pts.map(p => p[i])));
   tr.spans = max.map((x, i) => x - min[i]);
   tr.min = min; tr.max = max;
@@ -2525,7 +2534,15 @@ function cmpPanel(b, t) {             // the whole compass block for a board car
   const bv = has ? Number(m.b) : NaN;
   tiles.append(tile('|B| µT', has ? bv.toFixed(0) : '—', !has ? '' : m.ovf || bv > 120 ? 'bad' : bv > 65 || bv < 25 ? 'warn' : 'ok'));
   box.append(tiles);
-  if (m && m.h != null) box.append(el('div', 'cmp-hdg', 'Heading ' + Math.round(Number(m.h)) % 360 + '° magnetic'));
+  if (m && m.h != null) {
+    box.append(el('div', 'cmp-hdg', 'Heading ' + Math.round(Number(m.h)) % 360 + '° magnetic'));
+    if (m.tc) box.append(el('div', 'cmp-line dim', 'Tilt-compensated: stays right when the box is not level'));
+    else {
+      const f9 = fwParts(b.fw || '');
+      if (Array.isArray(m.a) && f9.length && (f9[1] > 0 || f9[2] > 15 || (f9[2] === 15 && f9[3] >= 9)))
+        box.append(el('div', 'cmp-line dim', 'Level only: turn + Save once more to get tilt compensation'));
+    }
+  }
   else if (c && c.cal === false && has) box.append(el('div', 'cmp-line dim', 'Not calibrated yet: level the box, Start turn (clockwise), Save to board'));
   if (m && m.ovf) box.append(el('div', 'cmp-line bad', 'Magnetometer OVERFLOW: a magnet or steel right next to the board'));
   if (c && !c.mag) box.append(el('div', 'cmp-line bad', 'Magnetometer missing: ' + c.magErr));
