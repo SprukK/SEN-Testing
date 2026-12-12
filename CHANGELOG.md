@@ -2,6 +2,25 @@
 
 `index.html` is always the current app; each version is kept alongside it for rollback.
 
+## Test Bench V2.6.7 + POC Console V1.7.7 — 2026-12-12 (tilt trim, firmware S15-0.15.10)
+- Owner's tilt tests on 0.15.9 (F009): roll about the heading axis was compensated, pitch of it was not (≈2°/°, up to
+  170° at 32°). Two causes, both fixed in firmware S15-0.15.10:
+  - the QMI8658's Y axis points opposite the QMC6309's Y on this board (the field change on the owner's lifts shows which
+    end went up); the firmware now negates accelerometer Y, so "a" / "tilt" are in the magnetometer's frame;
+  - the vertical offset cz guessed from the dip angle was ~34 µT off (steel near the chip: battery can, holder, screws
+    shield the vertical field differently). It is now measured by a **tilt trim**.
+- Compass block: **Tilt trim** button (calibrated 0.15.10+ board with an accelerometer, paired update link): writes
+  `trim start`; the owner tips the box ~20° each way without turning it; **Finish trim** writes `trim end`, the board
+  fits cz itself (steadiest heading) and stores it. Result line "heading wander before → after over N° of tilt"; Cancel
+  writes `trim abort`; board refusals / too little tilt shown as text.
+- 0.15.10 also adds a 180° case offset to `h` (the owner's case arrow points opposite chip axis Y). Step 4 fine-tunes it.
+- Turn result wording: "steel near the chip (battery can, holder, screws)" instead of "steel in and around the box".
+- Firmware check: the board's own trim code (compass.cpp, host build) on the owner's two tilt logs, Y negated: cz 102.0 /
+  112.0 µT (dip guess 138.8), heading wander 14.3° → 2.7° and 10.8° → 3.6° over 33° / 41° of tilt.
+- `firmware/`: signed S15-0.15.10 (signature verified against the public key); `manifest.json` points at it.
+- Tests: `pocconsoletest` 223/223 (213/213 on POC_Console.html): exact `trim start` / `trim end` / `trim abort`, running
+  / result / refusal / unpaired / too-little-tilt lines, no button before 0.15.10, hostile values.
+
 ## Test Bench V2.6.6 + POC Console V1.7.6 — 2026-12-12 (tilt-compensated heading, firmware S15-0.15.9)
 - `firmware/`: signed S15-0.15.9; `manifest.json` points at it.
 - Save to board adds a 9th value **cz** (offset of the up axis) when the accelerometer gave the up direction during the

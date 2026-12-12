@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SEN POC Console V1.7.6</title>
+<title>SEN POC Console V1.7.7</title>
 <link rel="icon" href="data:,">
 <style>
   :root { --bg:#0f1214; --panel:#171b1e; --line:#262c31; --ink:#e6e9eb; --dim:#8a949c; --ok:#4cc38a; --warn:#e5b64a; --bad:#ef6b5e; --acc:#5aa9e6; --rel:#b48cf2; }
@@ -78,7 +78,7 @@
 </head>
 <body>
 <header>
-  <h1>SEN POC Console <small id="ver">V1.7.6</small></h1>
+  <h1>SEN POC Console <small id="ver">V1.7.7</small></h1>
   <button class="pri" id="btnUsb">Connect USB…</button>
   <button class="pri" id="btnBt">Connect Bluetooth…</button>
   <button id="btnSaveLog">Save log</button>
@@ -135,7 +135,7 @@
 </main>
 <script>
 'use strict';
-const VERSION = 'V1.7.6';
+const VERSION = 'V1.7.7';
 const DBG_SVC = '5e4e0200-0000-4000-8000-5e4e5e4e0000';
 const DBG_LOG = '5e4e0201-0000-4000-8000-5e4e5e4e0000';
 const DBG_CMD = '5e4e0202-0000-4000-8000-5e4e5e4e0000';   // S11 firmware: write a text command, e.g. 'ota'
@@ -226,6 +226,8 @@ function handleLine(src, text, t = now()) {
   } else if (ev === 'compass_cal' && src.boardId) {       // S15-0.15.4: calibration stored / cleared
     const b = board(src.boardId);
     if (b.compass) b.compass.cal = !!obj.cal;
+  } else if (ev === 'compass_trim' && src.boardId) {      // V2.6.7 / V1.7.7 (firmware S15-0.15.10): tilt trim state / result
+    board(src.boardId).trim = { ...obj, t };
   } else if (ev === 'mag' && src.boardId) {                 // S12: raw magnetometer (µT) + accelerometer (g), 2 Hz
     const b = board(src.boardId);
     b.mag = { ...obj, t };                                 // V2.6.5: page time wins over any "t" in the line
@@ -564,6 +566,52 @@ async function cmpSaveCal(b, src) {                // paired update link only (t
   } catch (e) { b.calSave = { state: 'err', msg: e.message }; }
   finally { ctrl.removeEventListener('characteristicvaluechanged', onNote); render(); }
 }
+// V2.6.7 / V1.7.7 (firmware S15-0.15.10): tilt trim. "trim start" / "trim end" / "trim abort" on the paired update link;
+// the board collects while the box is tipped ~20° each way without turning, then fits the vertical offset itself and
+// reports it in a "compass_trim" line (state on / off / done / err).
+async function cmpTrimCmd(b, src, what) {
+  const ctrl = src.ota.ctrl, dec = new TextDecoder();
+  let reply = '';
+  const onNote = ev => { const v = ev.target.value, s = dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)); if (s.startsWith('trim ')) reply = s; };
+  b.trimSend = { state: 'send' }; render();
+  ctrl.addEventListener('characteristicvaluechanged', onNote);
+  try {
+    await ctrl.startNotifications();
+    try { await ctrl.writeValueWithResponse(new TextEncoder().encode('trim ' + what)); }
+    catch (e) {
+      throw new Error(/auth|encrypt|pair|secur/i.test(e.message)
+        ? 'not paired: type the 6-digit code from the board\'s screen when the computer asks (' + e.message + ')' : e.message);
+    }
+    for (const t0 = Date.now(); !reply; await new Promise(r => setTimeout(r, 50))) if (Date.now() - t0 > 5000) throw new Error('board did not answer');
+    if (reply !== 'trim ok') throw new Error('board refused: ' + reply.slice(9));
+    b.trimSend = null;
+  } catch (e) { b.trimSend = { state: 'err', msg: e.message }; }
+  finally { ctrl.removeEventListener('characteristicvaluechanged', onNote); render(); }
+}
+function cmpTrimRows(b, m, box) {      // tilt trim button + state, for a calibrated 0.15.10+ board with an accelerometer
+  const fw = fwParts(b.fw || '');
+  if (!(m && m.h != null && Array.isArray(m.a) && fw.length && (fw[1] > 0 || fw[2] > 15 || (fw[2] === 15 && fw[3] >= 10)))) return;
+  const src = S.sources.find(s => s.connected && s.ota && s.boardId === b.id), tm = b.trim, ts = b.trimSend;
+  const on = !!m.trim || (tm && tm.state === 'on');
+  const row = el('div', 'cmp-turn');
+  if (src && !(ts && ts.state === 'send')) {
+    const go = el('button', 'cmp-btn', on ? 'Finish trim' : tm && (tm.state === 'done' || tm.state === 'err') ? 'Trim again' : 'Tilt trim');
+    go.addEventListener('pointerdown', () => cmpTrimCmd(b, src, on ? 'end' : 'start'));
+    row.append(go);
+    if (on) {
+      const ab = el('button', null, 'Cancel');
+      ab.addEventListener('pointerdown', () => cmpTrimCmd(b, src, 'abort'));
+      row.append(ab);
+    }
+  }
+  row.append(el('div', 'cmp-hint dim', on ? 'Keep it pointing the same way: tip it about 20° one way, back, 20° the other way, back, then Finish trim'
+    : src ? 'After Save: tip test that measures the vertical offset (about 30 s)' : 'Connect this board over Bluetooth to run the tilt trim'));
+  box.append(row);
+  if (ts && ts.state === 'err') box.append(el('div', 'cmp-line bad', 'Tilt trim: ' + ts.msg));
+  else if (!on && tm && tm.state === 'done')
+    box.append(el('div', 'cmp-line ok', 'Tilt trimmed: heading wander ' + Number(tm.before).toFixed(1) + '° → ' + Number(tm.after).toFixed(1) + '° over ' + Number(tm.tilt).toFixed(0) + '° of tilt (saved on the board)'));
+  else if (!on && tm && tm.state === 'err') box.append(el('div', 'cmp-line bad', 'Tilt trim not saved: ' + tm.msg));
+}
 function cmpTurnStart(b) { b.calSave = null; b.turn = { on: true, done: false, pts: [], up: null, covered: 0, spans: [0, 0, 0] }; }
 function cmpTurnPush(b, m, a) {
   const tr = b.turn;
@@ -595,7 +643,7 @@ function cmpTurnPush(b, m, a) {
 function cmpResult(tr) {              // plain-text lines for the finished turn
   const [i, j, k] = tr.axes;
   const swing = (tr.spans[i] + tr.spans[j]) / 2, ratio = swing / (2 * CMP_H_UT);
-  const verdict = ratio >= 0.6 && ratio <= 1.8 ? 'scaling OK: steel in and around the box shifts and stretches it (step 2 calibrates it out)'
+  const verdict = ratio >= 0.6 && ratio <= 1.8 ? 'scaling OK: steel near the chip (battery can, holder, screws) shifts and stretches it (the calibration removes it)'
     : ratio > 2.5 ? 'readings look ' + ratio.toFixed(1) + '× too big: scaling problem in the firmware'
     : 'unclear: turn again, slowly, away from metal';
   const mid = [0, 1, 2].map(n => (tr.min[n] + tr.max[n]) / 2);
@@ -625,7 +673,7 @@ function cmpPanel(b, t) {             // the whole compass block for a board car
     else {
       const f9 = fwParts(b.fw || '');
       if (Array.isArray(m.a) && f9.length && (f9[1] > 0 || f9[2] > 15 || (f9[2] === 15 && f9[3] >= 9)))
-        box.append(el('div', 'cmp-line dim', 'Level only: turn + Save once more to get tilt compensation'));
+        box.append(el('div', 'cmp-line dim', f9[2] > 15 || (f9[2] === 15 && f9[3] >= 10) ? 'Level only: run Tilt trim to get tilt compensation' : 'Level only: turn + Save once more to get tilt compensation'));
     }
   }
   else if (c && c.cal === false && has) box.append(el('div', 'cmp-line dim', 'Not calibrated yet: level the box, Start turn (clockwise), Save to board'));
@@ -672,6 +720,7 @@ function cmpPanel(b, t) {             // the whole compass block for a board car
     else if (tr.fit && !src) box.append(el('div', 'cmp-line dim', 'Connect this board over Bluetooth to save the calibration'));
     else if (tr.fit && !fwOk) box.append(el('div', 'cmp-line dim', 'Saving needs firmware S15-0.15.4 or newer'));
   }
+  cmpTrimRows(b, m, box);
   return box;
 }
 

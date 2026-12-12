@@ -580,11 +580,11 @@ chk('no Web Serial / Bluetooth: buttons off, reason shown',b2.d.getElementById(P
  btn('Turn again').dispatchEvent(new t.w.Event('pointerdown'));
  for(let d=0;d<=380;d+=10)a.send(sample(d,4.7,false)+'\n');t.w.__poc.render();
  chk('scaling problem named with its factor',/readings look 4\.7× too big: scaling problem/.test(cmpBox().textContent),cmpBox().textContent);
- // owner's real turn 2026-12-10 (F009, S15-0.15.1): swings Y 70.4 / Z 57.4 µT, X barely moved → scaling OK (box steel)
+ // owner's real turn 2026-12-10 (F009, S15-0.15.1): swings Y 70.4 / Z 57.4 µT, X barely moved → scaling OK (steel near the chip)
  btn('Turn again').dispatchEvent(new t.w.Event('pointerdown'));
  for(let d=0;d<=380;d+=10){const r=d*Math.PI/180;a.send(JSON.stringify({ev:'mag',m:[83.7+3.3*Math.sin(2*r),-143.7+35.2*Math.cos(r),-97.3+28.7*Math.sin(r)],b:180,a:null,n:5,ovf:0,err:0})+'\n');}
  t.w.__poc.render();
- chk('owner\'s real swings (70 / 57 µT): scaling OK, box steel',/Swing Y 70\.4 µT, Z 57\.4 µT \(expect ≈ 44\) → scaling OK: steel/.test(cmpBox().textContent),cmpBox().textContent);
+ chk('owner\'s real swings (70 / 57 µT): scaling OK, steel near the chip',/Swing Y 70\.4 µT, Z 57\.4 µT \(expect ≈ 44\) → scaling OK: steel near the chip/.test(cmpBox().textContent),cmpBox().textContent);
  a.send('{"ev":"compass","mag":true,"magId":144,"magErr":"","acc":false,"accId":62,"accRst":-1,"accErr":"unexpected WHO_AM_I","accProbe":"m0@1000:3e/7c m3@1000:3e/7c"}\n');t.w.__poc.render();
  chk('S15-0.15.2 probe results shown with the missing accelerometer',/WHO_AM_I 62, reset -1\) · tried m0@1000:3e\/7c m3@1000:3e\/7c/.test(cmpBox().textContent),cmpBox().textContent);
  // V2.6.3 / V1.7.3: owner couldn't copy the red line (card rebuilt every update) → cards held while text in them is selected
@@ -614,7 +614,8 @@ chk('no Web Serial / Bluetooth: buttons off, reason shown',b2.d.getElementById(P
  const ctrl={uuid:OTA_CTRL,ls:[],addEventListener(k,f){if(k==='characteristicvaluechanged')this.ls.push(f)},removeEventListener(k,f){this.ls=this.ls.filter(x=>x!==f)},
   async startNotifications(){},async writeValueWithResponse(v){const c=new TextDecoder().decode(v);m.cmds.push(c);
    if(!m.paired)throw new Error('GATT Error: Insufficient Authentication.');
-   if(c.startsWith('cal ')){const dv=new DataView(enc.encode(m.answer).buffer);setTimeout(()=>ctrl.ls.forEach(f=>f({target:{value:dv}})),0);}}};
+   if(c.startsWith('cal ')){const dv=new DataView(enc.encode(m.answer).buffer);setTimeout(()=>ctrl.ls.forEach(f=>f({target:{value:dv}})),0);}
+   if(c.startsWith('trim ')){const dv=new DataView(enc.encode(m.trimAnswer||'trim ok').buffer);setTimeout(()=>ctrl.ls.forEach(f=>f({target:{value:dv}})),0);}}};
  const conn=r.gatt.connect.bind(r.gatt);
  r.gatt.connect=async()=>{const g=await conn();return{getPrimaryService:async u=>{if(u===OTA_SVC)return{uuid:u,getCharacteristic:async c=>c===OTA_CTRL?ctrl:{uuid:c}};
   const s=await g.getPrimaryService(u);return{uuid:s.uuid,getCharacteristic:async c=>c===DBG_CMD?{uuid:DBG_CMD,async writeValueWithResponse(){}}:s.getCharacteristic(c)};}};};
@@ -623,7 +624,7 @@ chk('no Web Serial / Bluetooth: buttons off, reason shown',b2.d.getElementById(P
  r.send('{"ev":"compass","mag":true,"magId":144,"magErr":"","acc":false,"accId":160,"accRst":-1,"accErr":"unexpected WHO_AM_I","accProbe":"","cal":false}\n');
  r.send('{"ev":"mag","m":[83.7,-143.7,-97.3],"b":190,"a":null,"n":5,"ovf":0,"err":0}\n');t.w.__poc.render();
  chk('not calibrated: says how (level, clockwise turn, Save to board)',/Not calibrated yet: level the box, Start turn \(clockwise\), Save to board/.test(cmpBox().textContent),cmpBox().textContent);
- // box steel: rotated, offset ellipse (semi-axes 38 / 26 µT, tilted 25°), board turned clockwise = field turns from Y to Z
+ // nearby steel: rotated, offset ellipse (semi-axes 38 / 26 µT, tilted 25°), board turned clockwise = field turns from Y to Z
  const C=[-143.7,-97.3],A1=38,A2=26,ROT=25*Math.PI/180;
  const field=H=>{const r=H*Math.PI/180,u=A1*Math.cos(r),v=A2*Math.sin(r);return[83.7,C[0]+u*Math.cos(ROT)-v*Math.sin(ROT),C[1]+u*Math.sin(ROT)+v*Math.cos(ROT)];};
  btn('Start turn').dispatchEvent(new t.w.Event('pointerdown'));
@@ -661,6 +662,33 @@ chk('no Web Serial / Bluetooth: buttons off, reason shown',b2.d.getElementById(P
  chk('0.15.9 board with an old (level) calibration: says to turn + Save once more',/Level only: turn \+ Save once more/.test(cmpBox().textContent),cmpBox().textContent);
  r.send('{"ev":"mag","m":[83.7,-105.7,-97.3],"b":190,"a":[0.999,0.01,-0.02],"n":5,"ovf":0,"err":0,"h":12.4,"tc":1}\n');t.w.__poc.render();
  chk('tilt-compensated heading: says so',/Heading 12° magnetic/.test(cmpBox().textContent)&&/Tilt-compensated/.test(cmpBox().textContent)&&!/Level only/.test(cmpBox().textContent),cmpBox().textContent);
+ chk('0.15.9 board: no tilt trim button (needs 0.15.10)',!btn('Tilt trim'));
+ // V2.6.7 / V1.7.7 (firmware S15-0.15.10): tilt trim — "trim start" / "trim end" / "trim abort" on the paired link,
+ // state and result from the board's compass_trim lines (format = compass.cpp trimTake)
+ r.send('{"ev":"status","fw":"S15-0.15.10","slot":"kept","id":"F009","role":"Remote","station":2,"up":5,"heap":100000,"ble":1}\n');
+ r.send('{"ev":"mag","m":[83.7,-105.7,-97.3],"b":190,"a":[0.999,0.01,-0.02],"n":5,"ovf":0,"err":0,"h":192.4}\n');t.w.__poc.render();
+ chk('0.15.10 level-only calibration: says to run Tilt trim',/Level only: run Tilt trim/.test(cmpBox().textContent),cmpBox().textContent);
+ const waitFor=async re=>{for(let i=0;i<100&&!re.test(cmpBox().textContent);i++){await sleep(10);t.w.__poc.render();}};
+ const nCmd=m.cmds.length;btn('Tilt trim').dispatchEvent(new t.w.Event('pointerdown'));await sleep(80);t.w.__poc.render();
+ chk('Tilt trim: exactly "trim start" written',m.cmds.length===nCmd+1&&m.cmds[nCmd]==='trim start',JSON.stringify(m.cmds.slice(nCmd)));
+ r.send('{"ev":"compass_trim","state":"on"}\n');r.send('{"ev":"mag","m":[83.7,-105.7,-97.3],"b":190,"a":[0.95,0.01,0.3],"n":5,"ovf":0,"err":0,"h":185.0,"trim":1}\n');t.w.__poc.render();
+ chk('trim running: Finish + Cancel, says how to tip it',!!btn('Finish trim')&&!!btn('Cancel')&&/tip it about 20° one way/.test(cmpBox().textContent),cmpBox().textContent);
+ btn('Finish trim').dispatchEvent(new t.w.Event('pointerdown'));await sleep(80);
+ chk('Finish trim: exactly "trim end" written',m.cmds[m.cmds.length-1]==='trim end');
+ r.send('{"ev":"compass_trim","state":"done","cz":102.04,"old":138.79,"before":14.3,"after":2.7,"n":171,"tilt":32.8}\n');
+ r.send('{"ev":"mag","m":[83.7,-105.7,-97.3],"b":190,"a":[0.999,0.01,-0.02],"n":5,"ovf":0,"err":0,"h":192.4,"tc":1}\n');t.w.__poc.render();
+ chk('trim result: wander before → after over the tilt, saved',/Tilt trimmed: heading wander 14\.3° → 2\.7° over 33° of tilt \(saved on the board\)/.test(cmpBox().textContent)&&!!btn('Trim again'),cmpBox().textContent);
+ btn('Trim again').dispatchEvent(new t.w.Event('pointerdown'));await sleep(80);r.send('{"ev":"compass_trim","state":"on"}\n');t.w.__poc.render();
+ btn('Cancel').dispatchEvent(new t.w.Event('pointerdown'));await sleep(80);
+ chk('Cancel: exactly "trim abort" written',m.cmds[m.cmds.length-1]==='trim abort');
+ r.send('{"ev":"compass_trim","state":"err","msg":"tilt more (about 20 deg each way)","n":40,"tilt":4.0}\n');t.w.__poc.render();
+ chk('board says too little tilt: reason shown as text',/Tilt trim not saved: tilt more \(about 20 deg each way\)/.test(cmpBox().textContent),cmpBox().textContent);
+ m.trimAnswer='trim err not calibrated';btn('Trim again').dispatchEvent(new t.w.Event('pointerdown'));await waitFor(/board refused/);
+ chk('board refuses the command: reason shown',/Tilt trim: board refused: not calibrated/.test(cmpBox().textContent),cmpBox().textContent);
+ m.trimAnswer=null;m.paired=false;btn('Trim again').dispatchEvent(new t.w.Event('pointerdown'));await waitFor(/not paired/);
+ chk('unpaired: tells to type the code',/Tilt trim: not paired: type the 6-digit code/.test(cmpBox().textContent),cmpBox().textContent);
+ r.send('{"ev":"compass_trim","state":"done","cz":1,"old":null,"before":"<b>x</b>","after":2,"n":9,"tilt":20}\n');t.w.__poc.render();
+ chk('hostile trim values: no HTML made',!cmpBox().querySelector('b'));
  chk('no page errors (calibration part)',t.w.errs.length===0,t.w.errs.join(' | '));
 }
 
